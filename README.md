@@ -122,14 +122,18 @@ Full endpoint inventory:
 
 ```
 src/
-├── index.ts                 # bootstrap: env → db → listen → graceful shutdown
-├── app.ts                   # middleware + router assembly only
-├── config/env.ts            # zod-validated environment
-├── db/mongo.ts              # connection lifecycle + state
-├── middleware/              # not-found, error-handler (+ auth in Stage 2)
-├── modules/<feature>/       # routes · controller · service (layered)
-├── models/                  # Mongoose schemas (Stage 2+)
-└── utils/                   # AppError, asyncHandler, logger, api-response
+├── server.ts                 # bootstrap: env → db → listen → graceful shutdown
+├── app.ts                    # middleware + router assembly only
+├── config/                   # env, cors, payment provider, database lifecycle
+├── auth/                     # JWT session core + RBAC matrix (Stage 2)
+├── middlewares/              # not-found, error-handler, authenticate,
+│                             # authorize, validate, rate-limit (Stage 2+)
+├── modules/<feature>/        # routes · controller · service · repository · validation
+│                             # (payments also holds stripe.service.ts)
+├── types/                    # cross-module types + Express augmentation
+└── utils/                    # AppError, asyncHandler, logger, api-response,
+                              # not-implemented (501 stubs until stages land)
+tests/                        # unit / integration / factories (runner from Stage 2)
 ```
 
 ## Documentation
