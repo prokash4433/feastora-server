@@ -66,7 +66,7 @@ export function errorHandler(
     code = "BAD_JSON";
   }
 
-  if (statusCode >= 500) {
+  if (statusCode >= 500 && statusCode !== 501) {
     logger.error("Unhandled error", err);
   } else {
     logger.warn(`${statusCode} ${code}: ${message}`);
@@ -74,8 +74,11 @@ export function errorHandler(
 
   const payload: ErrorPayload = {
     success: false,
+    // 501 is a deliberate "planned endpoint" response (see
+    // utils/not-implemented.ts), so unlike other 5xx it keeps its message
+    // even in production — the endpoint inventory is public documentation.
     message:
-      statusCode >= 500 && process.env.NODE_ENV === "production"
+      statusCode >= 500 && statusCode !== 501 && process.env.NODE_ENV === "production"
         ? "Internal server error"
         : message,
     error: { code },

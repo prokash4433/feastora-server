@@ -1,4 +1,4 @@
-import { getMongoState } from "../../db/mongo.js";
+import { getMongoState } from "../../config/database.js";
 
 export interface HealthReport {
   status: "ok" | "degraded";

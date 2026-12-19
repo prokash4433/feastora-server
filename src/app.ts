@@ -1,17 +1,30 @@
 import cors from "cors";
-import express, { type Express } from "express";
+import express, { Router, type Express } from "express";
 import helmet from "helmet";
-import { env } from "./config/env.js";
-import { errorHandler } from "./middleware/error-handler.js";
-import { notFoundHandler } from "./middleware/not-found.js";
+import { corsOptions } from "./config/cors.js";
+import { errorHandler } from "./middlewares/error-handler.js";
+import { notFoundHandler } from "./middlewares/not-found.js";
+import { aiRouter } from "./modules/ai/ai.routes.js";
+import { analyticsRouter } from "./modules/analytics/analytics.routes.js";
+import { bookingsRouter } from "./modules/bookings/bookings.routes.js";
+import { categoriesRouter } from "./modules/categories/categories.routes.js";
 import { healthRouter } from "./modules/health/health.routes.js";
+import { packagesRouter } from "./modules/packages/packages.routes.js";
+import { paymentsRouter } from "./modules/payments/payments.routes.js";
+import { reviewsRouter } from "./modules/reviews/reviews.routes.js";
+import { usersRouter } from "./modules/users/users.routes.js";
 
 /**
  * Express application assembly.
  *
  * Layering rule: this file only wires middleware and mounts routers —
  * business logic lives in the feature services (`*.service.ts`), HTTP
- * translation in `*.controller.ts`, and routing in `*.routes.ts`.
+ * translation in `*.controller.ts`, routing in `*.routes.ts`, data access in
+ * `*.repository.ts` and payload schemas in `*.validation.ts`.
+ *
+ * Every module router is composed under a single `/api/v1` mount and owns its
+ * full paths (e.g. `/admin/categories` belongs to the categories module,
+ * `/manager/packages` to the packages module).
  */
 export function createApp(): Express {
   const app = express();
@@ -20,12 +33,7 @@ export function createApp(): Express {
 
   // Cross-cutting security & parsing
   app.use(helmet());
-  app.use(
-    cors({
-      origin: env.corsOrigins,
-      credentials: true,
-    }),
-  );
+  app.use(cors(corsOptions));
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
@@ -38,8 +46,18 @@ export function createApp(): Express {
     });
   });
 
-  // Feature routers — one mount point per module
-  app.use("/api/v1/health", healthRouter);
+  // Feature routers — one module per bounded context, one mount point
+  const apiRouter = Router();
+  apiRouter.use(healthRouter);
+  apiRouter.use(categoriesRouter);
+  apiRouter.use(packagesRouter);
+  apiRouter.use(bookingsRouter);
+  apiRouter.use(paymentsRouter);
+  apiRouter.use(usersRouter);
+  apiRouter.use(analyticsRouter);
+  apiRouter.use(aiRouter);
+  apiRouter.use(reviewsRouter);
+  app.use("/api/v1", apiRouter);
 
   // Fallbacks
   app.use(notFoundHandler);

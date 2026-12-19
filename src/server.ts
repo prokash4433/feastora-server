@@ -1,7 +1,7 @@
 import type { Server } from "node:http";
 import { createApp } from "./app.js";
 import { env } from "./config/env.js";
-import { connectMongo, disconnectMongo } from "./db/mongo.js";
+import { connectMongo, disconnectMongo } from "./config/database.js";
 import { logger } from "./utils/logger.js";
 
 async function bootstrap(): Promise<void> {
