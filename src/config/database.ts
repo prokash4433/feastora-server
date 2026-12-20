@@ -1,39 +1,33 @@
-import mongoose from "mongoose";
-import { logger } from "../utils/logger.js";
+import { MongoClient } from "mongodb";
+import "dotenv/config";
 
-const STATE_LABELS: Record<number, string> = {
-  0: "disconnected",
-  1: "connected",
-  2: "connecting",
-  3: "disconnecting",
-};
+const client = new MongoClient(
+  `mongodb://${process.env.DB_USER}:${process.env.DB_PASS}@ac-vwspxhc-shard-00-00.oc3n5pn.mongodb.net:27017,ac-vwspxhc-shard-00-01.oc3n5pn.mongodb.net:27017,ac-vwspxhc-shard-00-02.oc3n5pn.mongodb.net:27017/?ssl=true&replicaSet=atlas-282ki6-shard-0&authSource=admin`,
+);
 
-/**
- * Establish the MongoDB connection. Throws on failure so the caller decides
- * the policy (fail fast in production, warn and continue in development).
- */
-export async function connectMongo(uri: string): Promise<void> {
-  mongoose.set("strictQuery", true);
+let connected = false;
 
-  mongoose.connection.on("error", (error) => {
-    logger.error("MongoDB connection error", error);
-  });
-  mongoose.connection.on("disconnected", () => {
-    logger.warn("MongoDB disconnected");
-  });
-
-  await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
-  logger.info(`MongoDB connected: ${mongoose.connection.name}`);
-}
-
-export async function disconnectMongo(): Promise<void> {
-  if (mongoose.connection.readyState !== 0) {
-    await mongoose.disconnect();
-    logger.info("MongoDB disconnected");
+export async function connectToMongoDB() {
+  try {
+    await client.connect();
+    connected = true;
+    console.log("You successfully connected to MongoDB!");
+    return client;
+  } catch (err) {
+    connected = false;
+    console.dir(err);
   }
 }
 
-/** Human-readable connection state for the health endpoint. */
+/** Human-readable connection state for the health endpoint (health.service). */
 export function getMongoState(): string {
-  return STATE_LABELS[mongoose.connection.readyState] ?? "unknown";
+  return connected ? "connected" : "disconnected";
+}
+
+export const db = client.db("feastoraDB");
+
+// Call this only when your application terminates
+export async function disconnectFromMongoDB() {
+  connected = false;
+  await client.close();
 }

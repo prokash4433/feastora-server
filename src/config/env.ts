@@ -8,14 +8,27 @@ dotenv.config();
  * Invalid configuration fails fast with a readable report instead of
  * surfacing as a runtime error deep inside the request cycle.
  *
- * Secrets (Stripe, Gemini, Better Auth, ...) are added here as they are
- * introduced in later stages; see `.env.example` for the full inventory.
+ * Note: the Better Auth *secret* is intentionally absent — Express verifies
+ * asymmetric JWTs against the client's JWKS endpoint, so only the client
+ * origin is needed here (CH-2, AD-007). Other secrets (Stripe, Gemini, ...)
+ * are added as they are introduced in later stages; see `.env.example`.
  */
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   MONGODB_URI: z.string().min(1).default("mongodb://127.0.0.1:27017/feastora"),
   CORS_ORIGINS: z.string().min(1).default("http://localhost:3000"),
+  /**
+   * Origin of the Next.js app that runs Better Auth — must equal the
+   * client's `NEXT_PUBLIC_APP_URL` exactly. It is the JWT issuer/audience
+   * and hosts the JWKS endpoint (`{BETTER_AUTH_URL}/api/auth/jwks`).
+   * A trailing slash is stripped so it always matches the signed issuer.
+   */
+  BETTER_AUTH_URL: z
+    .string()
+    .url()
+    .default("http://localhost:3000")
+    .transform((value) => value.replace(/\/+$/, "")),
 });
 
 function formatIssues(error: z.ZodError): string {
@@ -37,6 +50,8 @@ export const env = Object.freeze({
   corsOrigins: result.data.CORS_ORIGINS.split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
+  /** Client origin running Better Auth — JWT issuer/audience + JWKS base. */
+  betterAuthUrl: result.data.BETTER_AUTH_URL,
 });
 
 export type AppEnv = typeof env;

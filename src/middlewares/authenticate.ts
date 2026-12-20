@@ -1,11 +1,38 @@
+import type { RequestHandler } from "express";
+import { extractBearerToken, verifyToken } from "../auth/session.js";
+import { AppError } from "../utils/app-error.js";
+
 /**
- * Authentication middleware (CH-2) — `requireAuth`.
+ * Authentication middleware (CH-2) — `requireAuth`, the first gate of every
+ * protected API route (feastora-docs/user-roles-and-permissions.md §4):
  *
- * Planned (Stage 2): reads `Authorization: Bearer <JWT>`, delegates to
- * `auth/session.ts#verifyToken`, attaches `req.user`, and answers 401
- * (`UNAUTHORIZED`) otherwise (api-documentation §1.3).
+ *   Authorization: Bearer <Better Auth JWT>  →  verifyToken  →  req.user
+ *   missing / invalid / expired token        →  401 UNAUTHORIZED
  *
- * Skeleton only — exports nothing until the JWT flow lands, so the stub can
- * never be mounted by accident.
+ * The token is verified against the Next.js app's JWKS endpoint, so this
+ * middleware never stores secrets and never touches the database. Route
+ * modules mount it per route in their `*.routes.ts` files; role checks come
+ * next via `middlewares/authorize.ts`.
  */
-export {};
+export const requireAuth: RequestHandler = async (req, _res, next) => {
+  try {
+    const token = extractBearerToken(req.headers.authorization);
+    if (!token) {
+      throw AppError.unauthorized(
+        "Missing or malformed Authorization header — expected `Bearer <token>`.",
+      );
+    }
+
+    const user = await verifyToken(token);
+    if (!user) {
+      throw AppError.unauthorized(
+        "Invalid or expired session token. Please sign in again.",
+      );
+    }
+
+    req.user = user;
+    next();
+  } catch (error) {
+    next(error);
+  }
+};

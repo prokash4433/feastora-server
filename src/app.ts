@@ -39,11 +39,7 @@ export function createApp(): Express {
 
   // Public info route (no auth required)
   app.get("/", (_req, res) => {
-    res.json({
-      success: true,
-      message: "Feastora API",
-      data: { version: "0.1.0", apiVersion: "v1", docs: "/api/v1" },
-    });
+    res.send("hi iam a prokash");
   });
 
   // Feature routers — one module per bounded context, one mount point
@@ -65,3 +61,4 @@ export function createApp(): Express {
 
   return app;
 }
+export default createApp;
