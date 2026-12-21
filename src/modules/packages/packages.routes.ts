@@ -1,32 +1,30 @@
 import { Router } from "express";
+import { requireAuth } from "../../middlewares/authenticate.js";
 import { notImplemented } from "../../utils/not-implemented.js";
-import { getPackageFacetsHandler, listPackagesHandler } from "./packages.controller.js";
+import {
+  getPackageByIdHandler,
+  getPackageFacetsHandler,
+  getPackageMenuItemsHandler,
+  getPackageSaveStatusHandler,
+  listPackagesHandler,
+  savePackageHandler,
+  unsavePackageHandler,
+} from "./packages.controller.js";
 
-/**
- * Package endpoints — feastora-docs/api-documentation.md §3.2 (public),
- * §3.3 (manager CRUD) and §3.7 (admin oversight).
- * Mounted at `/api/v1` (see app.ts).
- *
- * Implemented (Stage 3 — All Catering Packages page):
- *   GET /packages          public list with backend search/filter/sort/page (CH-1)
- *   GET /packages/facets   public filter sidebar: category counts + price bounds
- *
- * Remaining 501 stubs are replaced as their stages land (FR-021 featured,
- * FR-040 detail, FR-061–FR-063 manager CRUD, FR-073 admin oversight).
- */
 export const packagesRouter: Router = Router();
 
-// Public browsing (CH-1) — specific paths before `/packages/:id`
+// Public catalogue browsing & details
 packagesRouter.get("/packages", listPackagesHandler);
 packagesRouter.get("/packages/facets", getPackageFacetsHandler);
 packagesRouter.get(
   "/packages/featured",
   notImplemented("GET", "/packages/featured", "planned in Stage 3"),
 );
-packagesRouter.get(
-  "/packages/:id",
-  notImplemented("GET", "/packages/:id", "planned in Stage 3"),
-);
+packagesRouter.get("/packages/:id/menu-items", getPackageMenuItemsHandler);
+packagesRouter.get("/packages/:id/save-status", requireAuth, getPackageSaveStatusHandler);
+packagesRouter.post("/packages/:id/save", requireAuth, savePackageHandler);
+packagesRouter.delete("/packages/:id/save", requireAuth, unsavePackageHandler);
+packagesRouter.get("/packages/:id", getPackageByIdHandler);
 
 // Manager CRUD with inline menu items (FR-061–FR-063)
 packagesRouter.get(

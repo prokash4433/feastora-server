@@ -1,20 +1,27 @@
+import { AppError } from "../../utils/app-error.js";
 import {
+  findById,
   findFacets,
+  findMenuItemsByPackageId,
   findPage,
+  isPackageSaved,
+  savePackage,
+  unsavePackage,
   type CatalogFacets,
   type ListPackagesFilters,
+  type MenuCourse,
+  type PackageDetail,
   type PackageListItem,
+  type PackageMenuItemsResult,
   type PackageSort,
 } from "./packages.repository.js";
 import type { ListPackagesQuery } from "./packages.validation.js";
 
 /**
- * Package browsing rules (FR-030–FR-034, CH-1).
+ * Package browsing rules (FR-030–FR-041, CH-1).
  *
  * Defaults mirror the reference design: newest first, 9 rows per page —
  * exactly the 3×3 grid the mock shows ("Showing 10–18 of 30 packages").
- * Validation happens at the edge (`packages.validation.ts` parsed in the
- * controller); this layer only applies defaults and shapes the envelope.
  */
 
 const DEFAULT_PAGE = 1;
@@ -40,6 +47,8 @@ export async function listPackages(query: ListPackagesQuery): Promise<PackageLis
   const filters: ListPackagesFilters = {
     ...(query.q ? { q: query.q } : {}),
     ...(query.category?.length ? { categories: query.category } : {}),
+    ...(query.servingStyle?.length ? { servingStyles: query.servingStyle } : {}),
+    ...(query.availableOnly !== undefined ? { availableOnly: query.availableOnly } : {}),
     ...(query.minPrice !== undefined ? { minPrice: query.minPrice } : {}),
     ...(query.maxPrice !== undefined ? { maxPrice: query.maxPrice } : {}),
     sort: query.sort ?? DEFAULT_SORT,
@@ -63,4 +72,50 @@ export async function listPackages(query: ListPackagesQuery): Promise<PackageLis
 /** Category counts + price bounds for the filter sidebar (FR-032, FR-034). */
 export function getCatalogFacets(): Promise<CatalogFacets> {
   return findFacets();
+}
+
+/** Full public package detail (FR-040, FR-041). */
+export async function getPackageById(id: string): Promise<PackageDetail> {
+  const pkg = await findById(id);
+  if (!pkg) {
+    throw AppError.notFound("Catering package not found");
+  }
+  return pkg;
+}
+
+/** Separate menu items collection for "Everything Your Guests Will Be Served". */
+export async function getPackageMenuItems(
+  packageId: string,
+  options: { course?: MenuCourse; q?: string } = {},
+): Promise<PackageMenuItemsResult> {
+  const result = await findMenuItemsByPackageId(packageId, options);
+  if (!result) {
+    throw AppError.notFound("Catering package not found");
+  }
+  return result;
+}
+
+export function getPackageSaveStatus(
+  userId: string,
+  packageId: string,
+): Promise<boolean> {
+  return isPackageSaved(userId, packageId);
+}
+
+export async function savePackageForUser(
+  userId: string,
+  packageId: string,
+): Promise<{ saved: true }> {
+  const result = await savePackage(userId, packageId);
+  if (!result) {
+    throw AppError.notFound("Catering package not found");
+  }
+  return result;
+}
+
+export function unsavePackageForUser(
+  userId: string,
+  packageId: string,
+): Promise<{ saved: false }> {
+  return unsavePackage(userId, packageId);
 }

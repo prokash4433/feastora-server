@@ -1,15 +1,8 @@
 import { z } from "zod";
 
-/**
- * Zod schemas for the packages endpoints — server-side validation is
- * mandatory on every write (FR-102, api-documentation §1.5).
- *
- * Requirements: FR-030–FR-034, CH-1
- * Implemented: Stage 3 public browsing (list + facets). Manager/admin write
- * schemas (FR-061–FR-063, FR-073) are added with their stages.
- */
+ 
 
-/** `?minPrice=` (empty string) must read as "not set", not as 0. */
+ 
 const emptyToUndefined = (value: unknown): unknown => (value === "" ? undefined : value);
 
 const optionalAmount = z.preprocess(
@@ -17,14 +10,36 @@ const optionalAmount = z.preprocess(
   z.coerce.number().min(0, "Price must be 0 or greater").optional(),
 );
 
-/**
- * Query for `GET /packages` — every control of the All Packages page runs
- * as a backend query (CH-1): name search, category slugs, price range,
- * price sorting and pagination.
- *
- * `category` accepts comma-separated slugs (`category=wedding,corporate`)
- * because the reference design filters with checkboxes (multi-select).
- */
+export const SERVING_STYLES = ["Buffet", "Plated", "Live Station", "Box Meal"] as const;
+
+export const MENU_COURSES = [
+  "Starters",
+  "Main Course",
+  "Desserts",
+  "Beverages",
+] as const;
+
+const OBJECT_ID_REGEX = /^[a-fA-F0-9]{24}$/;
+
+export const packageIdParamSchema = z.object({
+  id: z.string().trim().regex(OBJECT_ID_REGEX, "Invalid package id"),
+});
+
+export const menuItemsQuerySchema = z.object({
+  course: z.preprocess(emptyToUndefined, z.enum(MENU_COURSES).optional()),
+  q: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().max(100, "Search must be 100 characters or fewer").optional(),
+  ),
+});
+
+const optionalBoolean = z.preprocess((value) => {
+  if (value === "" || value === undefined || value === null) return undefined;
+  if (value === true || value === "true" || value === "1") return true;
+  if (value === false || value === "false" || value === "0") return false;
+  return value;
+}, z.boolean().optional());
+
 export const listPackagesQuerySchema = z.object({
   q: z.preprocess(
     emptyToUndefined,
@@ -44,6 +59,22 @@ export const listPackagesQuerySchema = z.object({
           .filter(Boolean),
       ),
   ),
+  servingStyle: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .transform((value) =>
+        value
+          ?.split(",")
+          .map((style) => style.trim())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.enum(SERVING_STYLES)).optional()),
+  ),
+  availableOnly: optionalBoolean,
   minPrice: optionalAmount,
   maxPrice: optionalAmount,
   sort: z.preprocess(

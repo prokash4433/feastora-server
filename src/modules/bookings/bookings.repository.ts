@@ -1,17 +1,105 @@
-/**
- * Data access for the `bookings` collection(s) —
- * database-design.md 2.4.
- *
- * Requirements: FR-040, FR-052–FR-054, FR-064–FR-066, FR-075
- * Planned in: Stages 3–4 (see feastora-docs/development-roadmap.md).
- *
- * Planned functions:
-   create() / findById()    every read scoped by customerId/managerId (CH-2)
-   findByCustomer() / findByManager() / findAll(filters)
-   updateStatus()           only service-layer transitions reach here (FR-066)
- *
- * The repository is the only layer that touches Mongoose models, and every
- * query is filtered by the caller's identity before execution (CH-2).
- * Skeleton only.
- */
-export {};
+import { ObjectId, type Document } from "mongodb";
+import { db } from "../../config/database.js";
+
+const BOOKINGS_COLLECTION = "bookings";
+
+export interface BookingPackageSnapshot {
+  name: string;
+  pricePerPerson: number;
+  currency: string;
+  image?: string;
+  categoryName?: string;
+  minGuestCount: number;
+}
+
+export interface NewBookingData {
+  bookingRef: string;
+  customerId: string;
+  customerName: string;
+  customerEmail: string;
+  managerId: ObjectId;
+  packageId: ObjectId;
+  packageSnapshot: BookingPackageSnapshot;
+  eventDate: string;
+  eventLocation: string;
+  eventType?: string;
+  guestCount: number;
+  specialInstructions?: string;
+  totalAmount: number;
+  currency: string;
+  bookingStatus: "Pending";
+  paymentStatus: "Unpaid";
+}
+
+export interface BookingRecord {
+  id: string;
+  bookingRef: string;
+  customerId: string;
+  customerName: string;
+  customerEmail: string;
+  managerId: string;
+  packageId: string;
+  packageSnapshot: BookingPackageSnapshot;
+  eventDate: string;
+  eventLocation: string;
+  eventType?: string;
+  guestCount: number;
+  specialInstructions?: string;
+  totalAmount: number;
+  currency: string;
+  bookingStatus: "Pending";
+  paymentStatus: "Unpaid";
+  createdAt: string;
+}
+
+interface BookingDoc extends NewBookingData, Document {
+  _id: ObjectId;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+function toBookingRecord(doc: BookingDoc): BookingRecord {
+  return {
+    id: doc._id.toString(),
+    bookingRef: doc.bookingRef,
+    customerId: doc.customerId,
+    customerName: doc.customerName,
+    customerEmail: doc.customerEmail,
+    managerId: doc.managerId.toString(),
+    packageId: doc.packageId.toString(),
+    packageSnapshot: doc.packageSnapshot,
+    eventDate: doc.eventDate,
+    eventLocation: doc.eventLocation,
+    ...(doc.eventType ? { eventType: doc.eventType } : {}),
+    guestCount: doc.guestCount,
+    ...(doc.specialInstructions ? { specialInstructions: doc.specialInstructions } : {}),
+    totalAmount: doc.totalAmount,
+    currency: doc.currency,
+    bookingStatus: doc.bookingStatus,
+    paymentStatus: doc.paymentStatus,
+    createdAt: doc.createdAt.toISOString(),
+  };
+}
+
+export async function createBookingDoc(data: NewBookingData): Promise<BookingRecord> {
+  const now = new Date();
+  const doc: BookingDoc = {
+    _id: new ObjectId(),
+    ...data,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  await db.collection<BookingDoc>(BOOKINGS_COLLECTION).insertOne(doc);
+  return toBookingRecord(doc);
+}
+
+export async function findBookingsByCustomer(
+  customerId: string,
+): Promise<BookingRecord[]> {
+  const docs = await db
+    .collection<BookingDoc>(BOOKINGS_COLLECTION)
+    .find({ customerId }, { sort: { createdAt: -1 } })
+    .toArray();
+  return docs.map(toBookingRecord);
+}
