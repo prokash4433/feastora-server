@@ -1,19 +1,24 @@
 import { Router } from "express";
 import { notImplemented } from "../../utils/not-implemented.js";
+import { getPackageFacetsHandler, listPackagesHandler } from "./packages.controller.js";
 
 /**
  * Package endpoints — feastora-docs/api-documentation.md §3.2 (public),
  * §3.3 (manager CRUD) and §3.7 (admin oversight).
  * Mounted at `/api/v1` (see app.ts).
  *
- * Replace each 501 stub with routes → controller → service → repository when
- * Stage 3 lands (FR-021, FR-030–FR-041, FR-061–FR-063, FR-073). Public list
- * runs the backend-driven search/filter/sort/pagination of CH-1.
+ * Implemented (Stage 3 — All Catering Packages page):
+ *   GET /packages          public list with backend search/filter/sort/page (CH-1)
+ *   GET /packages/facets   public filter sidebar: category counts + price bounds
+ *
+ * Remaining 501 stubs are replaced as their stages land (FR-021 featured,
+ * FR-040 detail, FR-061–FR-063 manager CRUD, FR-073 admin oversight).
  */
 export const packagesRouter: Router = Router();
 
 // Public browsing (CH-1) — specific paths before `/packages/:id`
-packagesRouter.get("/packages", notImplemented("GET", "/packages", "planned in Stage 3"));
+packagesRouter.get("/packages", listPackagesHandler);
+packagesRouter.get("/packages/facets", getPackageFacetsHandler);
 packagesRouter.get(
   "/packages/featured",
   notImplemented("GET", "/packages/featured", "planned in Stage 3"),
