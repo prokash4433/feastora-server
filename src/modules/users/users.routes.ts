@@ -2,27 +2,14 @@ import { Router } from "express";
 import { requireAuth } from "../../middlewares/authenticate.js";
 import { requireRole } from "../../middlewares/authorize.js";
 import { notImplemented } from "../../utils/not-implemented.js";
-import { changeUserRoleHandler, getMe } from "./users.controller.js";
+import { changeUserRoleHandler, getMe, updateMeHandler } from "./users.controller.js";
 
-/**
- * User & profile endpoints — feastora-docs/api-documentation.md §3.6.
- * Mounted at `/api/v1` (see app.ts).
- *
- * Every route here sits behind the CH-2 middleware chain:
- * `requireAuth` (JWT → req.user) then, for `/admin/*`, `requireRole("admin")`.
- * Role and status changes are admin-only and never self-serviceable
- * (FR-014, CH-2). Remaining 501 stubs are replaced as their stages land
- * (FR-055, FR-069, FR-071, FR-072).
- */
+ 
 export const usersRouter: Router = Router();
 
 // Authenticated profile (FR-055, FR-069)
 usersRouter.get("/users/me", requireAuth, getMe);
-usersRouter.patch(
-  "/users/me",
-  requireAuth,
-  notImplemented("PATCH", "/users/me", "planned in Stage 2"),
-);
+usersRouter.patch("/users/me", requireAuth, updateMeHandler);
 usersRouter.patch(
   "/users/me/business",
   requireAuth,

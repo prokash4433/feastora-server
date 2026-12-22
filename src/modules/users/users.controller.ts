@@ -3,25 +3,35 @@ import { sendSuccess } from "../../utils/api-response.js";
 import { asyncHandler } from "../../utils/async-handler.js";
 import { AppError } from "../../utils/app-error.js";
 import { changeUserRole } from "./users.service.js";
+import { updateProfile } from "./users.repository.js";
 import { roleSchema } from "./users.validation.js";
 
-/**
- * HTTP translation for the users module — routes stay declarative, services
- * hold the rules, repositories hold the queries (app.ts layering rule).
- * Handlers throw `AppError`s; `middlewares/error-handler.ts` renders them in
- * the uniform JSON envelope.
- */
-
-/**
- * GET /users/me — who the verified JWT belongs to (FR-055 session identity).
- * `requireAuth` has already run, so `req.user` is present; the defensive
- * check keeps the handler total anyway.
- */
+ 
 export const getMe: RequestHandler = (req, res) => {
   const user = req.user;
   if (!user) throw AppError.unauthorized();
   sendSuccess(res, user, "OK");
 };
+
+export const updateMeHandler: RequestHandler = asyncHandler(async (req, res) => {
+  const actor = req.user;
+  if (!actor) throw AppError.unauthorized();
+
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const updated = await updateProfile(actor.id, {
+    ...(typeof body.name === "string" ? { name: body.name } : {}),
+    ...(typeof body.image === "string" || body.image === null
+      ? { image: body.image }
+      : {}),
+    ...(typeof body.phone === "string" ? { phone: body.phone } : {}),
+    ...(typeof body.address === "string" ? { address: body.address } : {}),
+  });
+
+  if (!updated) {
+    throw AppError.notFound("User not found.", "USER_NOT_FOUND");
+  }
+  sendSuccess(res, updated, "Profile updated.");
+});
 
 /**
  * PATCH /admin/users/:id/role — admin authorizes / promotes accounts
