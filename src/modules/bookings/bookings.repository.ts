@@ -103,3 +103,95 @@ export async function findBookingsByCustomer(
     .toArray();
   return docs.map(toBookingRecord);
 }
+
+export async function findManagerBookings(managerId: string): Promise<BookingRecord[]> {
+  if (!ObjectId.isValid(managerId)) return [];
+  const docs = await db
+    .collection<BookingDoc>(BOOKINGS_COLLECTION)
+    .find({ managerId: new ObjectId(managerId) })
+    .sort({ createdAt: -1 })
+    .toArray();
+  return docs.map((d) => ({
+    id: d._id.toString(),
+    bookingRef: d.bookingRef,
+    customerId: d.customerId,
+    customerName: d.customerName,
+    customerEmail: d.customerEmail,
+    managerId: d.managerId.toString(),
+    packageId: d.packageId.toString(),
+    packageSnapshot: d.packageSnapshot,
+    eventDate: d.eventDate,
+    eventLocation: d.eventLocation,
+    ...(d.eventType ? { eventType: d.eventType } : {}),
+    guestCount: d.guestCount,
+    ...(d.specialInstructions ? { specialInstructions: d.specialInstructions } : {}),
+    totalAmount: d.totalAmount,
+    currency: d.currency,
+    bookingStatus: d.bookingStatus,
+    paymentStatus: d.paymentStatus,
+    createdAt: d.createdAt.toISOString(),
+  }));
+}
+
+export async function findBookingById(id: string): Promise<BookingRecord | null> {
+  if (!ObjectId.isValid(id)) return null;
+  const d = await db
+    .collection<BookingDoc>(BOOKINGS_COLLECTION)
+    .findOne({ _id: new ObjectId(id) });
+  if (!d) return null;
+  return {
+    id: d._id.toString(),
+    bookingRef: d.bookingRef,
+    customerId: d.customerId,
+    customerName: d.customerName,
+    customerEmail: d.customerEmail,
+    managerId: d.managerId.toString(),
+    packageId: d.packageId.toString(),
+    packageSnapshot: d.packageSnapshot,
+    eventDate: d.eventDate,
+    eventLocation: d.eventLocation,
+    ...(d.eventType ? { eventType: d.eventType } : {}),
+    guestCount: d.guestCount,
+    ...(d.specialInstructions ? { specialInstructions: d.specialInstructions } : {}),
+    totalAmount: d.totalAmount,
+    currency: d.currency,
+    bookingStatus: d.bookingStatus,
+    paymentStatus: d.paymentStatus,
+    createdAt: d.createdAt.toISOString(),
+  };
+}
+
+export async function updateBookingStatus(
+  id: string,
+  bookingStatus: string,
+): Promise<BookingRecord | null> {
+  if (!ObjectId.isValid(id)) return null;
+  const d = await db
+    .collection<BookingDoc>(BOOKINGS_COLLECTION)
+    .findOneAndUpdate(
+      { _id: new ObjectId(id) },
+      { $set: { bookingStatus: bookingStatus as "Pending", updatedAt: new Date() } },
+      { returnDocument: "after" },
+    );
+  if (!d) return null;
+  return {
+    id: d._id.toString(),
+    bookingRef: d.bookingRef,
+    customerId: d.customerId,
+    customerName: d.customerName,
+    customerEmail: d.customerEmail,
+    managerId: d.managerId.toString(),
+    packageId: d.packageId.toString(),
+    packageSnapshot: d.packageSnapshot,
+    eventDate: d.eventDate,
+    eventLocation: d.eventLocation,
+    ...(d.eventType ? { eventType: d.eventType } : {}),
+    guestCount: d.guestCount,
+    ...(d.specialInstructions ? { specialInstructions: d.specialInstructions } : {}),
+    totalAmount: d.totalAmount,
+    currency: d.currency,
+    bookingStatus: d.bookingStatus,
+    paymentStatus: d.paymentStatus,
+    createdAt: d.createdAt.toISOString(),
+  };
+}

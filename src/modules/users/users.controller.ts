@@ -3,15 +3,17 @@ import { sendSuccess } from "../../utils/api-response.js";
 import { asyncHandler } from "../../utils/async-handler.js";
 import { AppError } from "../../utils/app-error.js";
 import { changeUserRole } from "./users.service.js";
-import { updateProfile } from "./users.repository.js";
+import { findById, updateProfile } from "./users.repository.js";
 import { roleSchema } from "./users.validation.js";
 
  
-export const getMe: RequestHandler = (req, res) => {
-  const user = req.user;
-  if (!user) throw AppError.unauthorized();
+export const getMe: RequestHandler = asyncHandler(async (req, res) => {
+  const actor = req.user;
+  if (!actor) throw AppError.unauthorized();
+  const user = await findById(actor.id);
+  if (!user) throw AppError.notFound("User not found.", "USER_NOT_FOUND");
   sendSuccess(res, user, "OK");
-};
+});
 
 export const updateMeHandler: RequestHandler = asyncHandler(async (req, res) => {
   const actor = req.user;
