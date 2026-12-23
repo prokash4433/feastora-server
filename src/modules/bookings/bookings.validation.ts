@@ -37,3 +37,28 @@ export const createBookingSchema = z.object({
 });
 
 export type CreateBookingInput = z.infer<typeof createBookingSchema>;
+
+export const managerBookingsQuerySchema = z.object({
+  status: z
+    .enum(["Pending", "Confirmed", "Preparation", "In Progress", "Completed", "Rejected", "Cancelled"])
+    .optional(),
+  paymentStatus: z.enum(["Unpaid", "Paid", "Failed", "Refunded"]).optional(),
+  q: z.string().trim().max(100).optional(),
+  dateFrom: z.string().trim().optional(),
+  dateTo: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+});
+
+export const bookingDecisionSchema = z.object({
+  decision: z.enum(["Confirmed", "Rejected", "accept", "reject"]),
+  reason: z.string().trim().max(500).optional(),
+});
+
+export const eventStatusSchema = z.object({
+  status: z.enum(["Confirmed", "Preparation", "In Progress", "Completed"]),
+});
+
+export type ManagerBookingsQuery = z.infer<typeof managerBookingsQuerySchema>;
+export type BookingDecisionInput = z.infer<typeof bookingDecisionSchema>;
+export type EventStatusInput = z.infer<typeof eventStatusSchema>;

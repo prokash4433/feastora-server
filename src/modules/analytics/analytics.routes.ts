@@ -1,13 +1,12 @@
 import { Router } from "express";
+import { requireAuth } from "../../middlewares/authenticate.js";
+import { requireRole } from "../../middlewares/authorize.js";
 import { notImplemented } from "../../utils/not-implemented.js";
+import { getManagerAnalyticsHandler } from "./analytics.controller.js";
 
 /**
  * Analytics endpoints — feastora-docs/api-documentation.md §3.8 (CH-3).
  * Mounted at `/api/v1` (see app.ts).
- *
- * Every aggregation runs here in MongoDB `$facet`/`$group` pipelines — the
- * client only renders the result (FR-050, FR-060, FR-070, database-design §4).
- * Replace the 501 stubs when Stage 6 lands.
  */
 export const analyticsRouter: Router = Router();
 
@@ -17,7 +16,9 @@ analyticsRouter.get(
 );
 analyticsRouter.get(
   "/analytics/manager",
-  notImplemented("GET", "/analytics/manager", "planned in Stage 6"),
+  requireAuth,
+  requireRole("manager", "admin"),
+  getManagerAnalyticsHandler,
 );
 analyticsRouter.get(
   "/analytics/admin",

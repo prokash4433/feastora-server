@@ -1,14 +1,19 @@
 import { Router } from "express";
 import { requireAuth } from "../../middlewares/authenticate.js";
+import { requireRole } from "../../middlewares/authorize.js";
 import { notImplemented } from "../../utils/not-implemented.js";
 import {
+  createManagerPackageHandler,
+  deleteManagerPackageHandler,
   getPackageByIdHandler,
   getPackageFacetsHandler,
   getPackageMenuItemsHandler,
   getPackageSaveStatusHandler,
+  listManagerPackagesHandler,
   listPackagesHandler,
   savePackageHandler,
   unsavePackageHandler,
+  updateManagerPackageHandler,
 } from "./packages.controller.js";
 
 export const packagesRouter: Router = Router();
@@ -29,19 +34,27 @@ packagesRouter.get("/packages/:id", getPackageByIdHandler);
 // Manager CRUD with inline menu items (FR-061–FR-063)
 packagesRouter.get(
   "/manager/packages",
-  notImplemented("GET", "/manager/packages", "planned in Stage 3"),
+  requireAuth,
+  requireRole("manager", "admin"),
+  listManagerPackagesHandler,
 );
 packagesRouter.post(
   "/manager/packages",
-  notImplemented("POST", "/manager/packages", "planned in Stage 3"),
+  requireAuth,
+  requireRole("manager", "admin"),
+  createManagerPackageHandler,
 );
 packagesRouter.patch(
   "/manager/packages/:id",
-  notImplemented("PATCH", "/manager/packages/:id", "planned in Stage 3"),
+  requireAuth,
+  requireRole("manager", "admin"),
+  updateManagerPackageHandler,
 );
 packagesRouter.delete(
   "/manager/packages/:id",
-  notImplemented("DELETE", "/manager/packages/:id", "planned in Stage 3"),
+  requireAuth,
+  requireRole("manager", "admin"),
+  deleteManagerPackageHandler,
 );
 
 // Admin oversight (FR-073)

@@ -119,3 +119,94 @@ export function unsavePackageForUser(
 ): Promise<{ saved: false }> {
   return unsavePackage(userId, packageId);
 }
+
+
+import { ownsResource } from "../../middlewares/authorize.js";
+import {
+  createManagerPackage,
+  deleteOrArchiveManagerPackage,
+  findManagerPackages,
+  findPackageRawById,
+  updateManagerPackage,
+  type ManagerPackageRecord,
+} from "./packages.repository.js";
+import type {
+  CreatePackageInput,
+  ManagerPackagesQuery,
+  UpdatePackageInput,
+} from "./packages.validation.js";
+
+export async function listManagerPackages(
+  managerId: string,
+  query: ManagerPackagesQuery,
+) {
+  return findManagerPackages(managerId, query);
+}
+
+export async function createPackageForManager(
+  managerId: string,
+  input: CreatePackageInput,
+): Promise<ManagerPackageRecord> {
+  if (input.maxGuests < input.minGuests) {
+    throw AppError.badRequest(
+      "Maximum guests must be greater than or equal to minimum guests.",
+      "INVALID_GUEST_RANGE",
+    );
+  }
+  return createManagerPackage(managerId, input);
+}
+
+export async function updatePackageForManager(
+  managerId: string,
+  role: string,
+  packageId: string,
+  input: UpdatePackageInput,
+): Promise<ManagerPackageRecord> {
+  const existing = await findPackageRawById(packageId);
+  if (!existing) {
+    throw AppError.notFound("Package not found.", "PACKAGE_NOT_FOUND");
+  }
+  if (role !== "admin" && !ownsResource(managerId, existing.managerId as string)) {
+    throw AppError.forbidden("You do not own this package.");
+  }
+
+  const minGuests =
+    typeof input.minGuests === "number"
+      ? input.minGuests
+      : typeof existing.minGuests === "number"
+        ? existing.minGuests
+        : 10;
+  const maxGuests =
+    typeof input.maxGuests === "number"
+      ? input.maxGuests
+      : typeof existing.maxGuests === "number"
+        ? existing.maxGuests
+        : 500;
+  if (maxGuests < minGuests) {
+    throw AppError.badRequest(
+      "Maximum guests must be greater than or equal to minimum guests.",
+      "INVALID_GUEST_RANGE",
+    );
+  }
+
+  const updated = await updateManagerPackage(packageId, input);
+  if (!updated) {
+    throw AppError.notFound("Package not found.", "PACKAGE_NOT_FOUND");
+  }
+  return updated;
+}
+
+export async function deletePackageForManager(
+  managerId: string,
+  role: string,
+  packageId: string,
+): Promise<{ deleted: boolean; archived: boolean }> {
+  const existing = await findPackageRawById(packageId);
+  if (!existing) {
+    throw AppError.notFound("Package not found.", "PACKAGE_NOT_FOUND");
+  }
+  if (role !== "admin" && !ownsResource(managerId, existing.managerId as string)) {
+    throw AppError.forbidden("You do not own this package.");
+  }
+  return deleteOrArchiveManagerPackage(packageId);
+}

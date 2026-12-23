@@ -1,16 +1,19 @@
-/**
- * Zod schemas for the payments endpoints — server-side validation is
- * mandatory on every write (FR-102, api-documentation §1.5).
- *
- * Requirements: FR-052, FR-068, FR-076, FR-081–FR-086
- * Planned in: Stages 3–5 (see feastora-docs/development-roadmap.md).
- *
- * Planned schemas:
-   checkoutSchema           bookingId only — the amount is read from the
-                            booking document, never from the client (FR-086)
-   listPaymentsQuerySchema  status, dateFrom, dateTo, managerId
- *
- * Parsed by `middlewares/validate.ts` in the controller; failures surface as
- * 400 VALIDATION_ERROR with field-level details. Skeleton only.
- */
-export {};
+import { z } from "zod";
+
+const OBJECT_ID_REGEX = /^[a-fA-F0-9]{24}$/;
+
+export const checkoutSchema = z.object({
+  bookingId: z.string().trim().regex(OBJECT_ID_REGEX, "Invalid booking id"),
+  successUrl: z.string().url().optional(),
+  cancelUrl: z.string().url().optional(),
+});
+
+export const managerPaymentsQuerySchema = z.object({
+  status: z.enum(["Paid", "Pending", "Failed", "Refunded"]).optional(),
+  q: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+});
+
+export type CheckoutInput = z.infer<typeof checkoutSchema>;
+export type ManagerPaymentsQuery = z.infer<typeof managerPaymentsQuerySchema>;

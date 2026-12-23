@@ -3,6 +3,18 @@ import { db } from "../../config/database.js";
 import type { Role } from "../../types/index.js";
 
 
+export interface BusinessProfileRecord {
+  businessName?: string;
+  businessDescription?: string;
+  businessAddress?: string;
+  businessPhone?: string;
+  businessEmail?: string;
+  businessLogo?: string | null;
+  businessCoverImage?: string | null;
+  cuisineSpecialties?: string[];
+  serviceAreas?: string[];
+}
+
 export interface UserRecord {
   id: string;
   name: string;
@@ -10,6 +22,7 @@ export interface UserRecord {
   image: string | null;
   phone?: string;
   address?: string;
+  businessProfile?: BusinessProfileRecord;
   role: Role;
   status: string;
 }
@@ -22,6 +35,7 @@ interface UserDoc {
   image?: unknown;
   phone?: unknown;
   address?: unknown;
+  businessProfile?: Record<string, unknown>;
   role?: unknown;
   status?: unknown;
 }
@@ -37,6 +51,9 @@ function toRecord(doc: UserDoc): UserRecord {
     image: typeof doc.image === "string" ? doc.image : null,
     ...(typeof doc.phone === "string" ? { phone: doc.phone } : {}),
     ...(typeof doc.address === "string" ? { address: doc.address } : {}),
+    ...(doc.businessProfile && typeof doc.businessProfile === "object"
+      ? { businessProfile: doc.businessProfile as BusinessProfileRecord }
+      : {}),
     // Fail closed (FR-013): anything unexpected reads as customer/active.
     role: doc.role === "manager" || doc.role === "admin" ? doc.role : "customer",
     status: doc.status === "suspended" ? "suspended" : "active",
@@ -83,6 +100,30 @@ export async function updateProfile(
   if (input.image !== undefined) $set.image = input.image;
   if (typeof input.phone === "string") $set.phone = input.phone.trim();
   if (typeof input.address === "string") $set.address = input.address.trim();
+
+  const updated = await db
+    .collection<UserDoc>(USERS_COLLECTION)
+    .findOneAndUpdate(
+      { _id: new ObjectId(id) },
+      { $set },
+      { returnDocument: "after" },
+    );
+  return updated ? toRecord(updated) : null;
+}
+
+
+export async function updateBusinessProfile(
+  id: string,
+  input: BusinessProfileRecord,
+): Promise<UserRecord | null> {
+  if (!ObjectId.isValid(id)) return null;
+  const $set: Record<string, unknown> = { updatedAt: new Date() };
+
+  for (const [key, value] of Object.entries(input)) {
+    if (value !== undefined) {
+      $set[`businessProfile.${key}`] = value;
+    }
+  }
 
   const updated = await db
     .collection<UserDoc>(USERS_COLLECTION)

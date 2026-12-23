@@ -2,7 +2,12 @@ import { Router } from "express";
 import { requireAuth } from "../../middlewares/authenticate.js";
 import { requireRole } from "../../middlewares/authorize.js";
 import { notImplemented } from "../../utils/not-implemented.js";
-import { changeUserRoleHandler, getMe, updateMeHandler } from "./users.controller.js";
+import {
+  changeUserRoleHandler,
+  getMe,
+  updateBusinessHandler,
+  updateMeHandler,
+} from "./users.controller.js";
 
  
 export const usersRouter: Router = Router();
@@ -13,7 +18,8 @@ usersRouter.patch("/users/me", requireAuth, updateMeHandler);
 usersRouter.patch(
   "/users/me/business",
   requireAuth,
-  notImplemented("PATCH", "/users/me/business", "planned in Stage 2"),
+  requireRole("manager", "admin"),
+  updateBusinessHandler,
 );
 
 // Admin user management (FR-072, FR-014)

@@ -65,3 +65,56 @@ export const unsavePackageHandler: RequestHandler = asyncHandler(async (req, res
   const result = await unsavePackageForUser(req.user.id, id);
   sendSuccess(res, result, "Package removed from saved");
 });
+
+
+import {
+  createPackageForManager,
+  deletePackageForManager,
+  listManagerPackages,
+  updatePackageForManager,
+} from "./packages.service.js";
+import {
+  createPackageSchema,
+  managerPackagesQuerySchema,
+  updatePackageSchema,
+} from "./packages.validation.js";
+
+export const listManagerPackagesHandler: RequestHandler = asyncHandler(
+  async (req, res) => {
+    if (!req.user) throw AppError.unauthorized();
+    const query = managerPackagesQuerySchema.parse(req.query);
+    const result = await listManagerPackages(req.user.id, query);
+    sendSuccess(res, result, "OK");
+  },
+);
+
+export const createManagerPackageHandler: RequestHandler = asyncHandler(
+  async (req, res) => {
+    if (!req.user) throw AppError.unauthorized();
+    const input = createPackageSchema.parse(req.body);
+    const pkg = await createPackageForManager(req.user.id, input);
+    sendSuccess(res, pkg, "Package created successfully.", 201);
+  },
+);
+
+export const updateManagerPackageHandler: RequestHandler = asyncHandler(
+  async (req, res) => {
+    if (!req.user) throw AppError.unauthorized();
+    const { id } = packageIdParamSchema.parse(req.params);
+    const input = updatePackageSchema.parse(req.body);
+    const pkg = await updatePackageForManager(req.user.id, req.user.role, id, input);
+    sendSuccess(res, pkg, "Package updated successfully.");
+  },
+);
+
+export const deleteManagerPackageHandler: RequestHandler = asyncHandler(
+  async (req, res) => {
+    if (!req.user) throw AppError.unauthorized();
+    const { id } = packageIdParamSchema.parse(req.params);
+    const result = await deletePackageForManager(req.user.id, req.user.role, id);
+    const message = result.archived
+      ? "Package archived (existing bookings preserved)."
+      : "Package deleted successfully.";
+    sendSuccess(res, result, message);
+  },
+);

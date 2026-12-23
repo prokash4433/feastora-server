@@ -54,12 +54,16 @@
 
 import { createApp } from "./app.js";
 import { connectToMongoDB } from "./config/database.js";
+import { ensureIndexes } from "./db/indexes.js";
 
 const app = createApp();
 const port = Number(process.env.PORT) || 5000;
 
 async function start(): Promise<void> {
   await connectToMongoDB();
+  await ensureIndexes().catch((err) => {
+    console.warn("Index creation warning:", err);
+  });
   app.listen(port, () => {
     console.log(`Feastora API listening on http://localhost:${port}`);
   });

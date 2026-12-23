@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireAuth } from "../../middlewares/authenticate.js";
+import { requireRole } from "../../middlewares/authorize.js";
 import { notImplemented } from "../../utils/not-implemented.js";
 import {
   createBookingHandler,
@@ -17,7 +18,12 @@ bookingsRouter.post("/bookings", requireAuth, createBookingHandler);
 bookingsRouter.get("/bookings/me", requireAuth, myBookingsHandler);
 
 // Manager (FR-064–FR-066)
-bookingsRouter.get("/bookings/manager", requireAuth, managerBookingsHandler);
+bookingsRouter.get(
+  "/bookings/manager",
+  requireAuth,
+  requireRole("manager", "admin"),
+  managerBookingsHandler,
+);
 
 // Admin list (FR-075)
 bookingsRouter.get("/bookings", notImplemented("GET", "/bookings", "planned in Stage 4"));
@@ -28,5 +34,15 @@ bookingsRouter.patch(
   "/bookings/:id/cancel",
   notImplemented("PATCH", "/bookings/:id/cancel", "planned in Stage 4"),
 );
-bookingsRouter.patch("/bookings/:id/decision", requireAuth, decisionHandler);
-bookingsRouter.patch("/bookings/:id/event-status", requireAuth, eventStatusHandler);
+bookingsRouter.patch(
+  "/bookings/:id/decision",
+  requireAuth,
+  requireRole("manager", "admin"),
+  decisionHandler,
+);
+bookingsRouter.patch(
+  "/bookings/:id/event-status",
+  requireAuth,
+  requireRole("manager", "admin"),
+  eventStatusHandler,
+);

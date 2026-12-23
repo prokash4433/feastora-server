@@ -563,3 +563,229 @@ export async function findFacets(): Promise<CatalogFacets> {
     availableCount,
   };
 }
+
+
+export interface ManagerPackageRecord {
+  id: string;
+  managerId: string;
+  title: string;
+  description: string;
+  category: string;
+  servingStyle: string;
+  pricePerGuest: number;
+  minGuests: number;
+  maxGuests: number;
+  imageUrl: string | null;
+  images: string[];
+  menuItems: Array<{
+    id: string;
+    name: string;
+    course: string;
+    description?: string;
+    dietaryTags?: string[];
+    isVegetarian?: boolean;
+    isSpicy?: boolean;
+  }>;
+  cuisineTypes: string[];
+  isAvailable: boolean;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function toManagerPackageRecord(doc: Document): ManagerPackageRecord {
+  const images = Array.isArray(doc.images)
+    ? doc.images.filter((img): img is string => typeof img === "string")
+    : [];
+  const imageUrl =
+    typeof doc.imageUrl === "string"
+      ? doc.imageUrl
+      : images[0] ?? null;
+
+  const menuItems = Array.isArray(doc.menuItems)
+    ? doc.menuItems.map((item: Record<string, unknown>, index: number) => ({
+        id: typeof item.id === "string" && item.id ? item.id : `item-${index + 1}`,
+        name: typeof item.name === "string" ? item.name : "",
+        course: typeof item.course === "string" ? item.course : "Main Course",
+        ...(typeof item.description === "string" ? { description: item.description } : {}),
+        ...(Array.isArray(item.dietaryTags)
+          ? {
+              dietaryTags: item.dietaryTags.filter(
+                (t): t is string => typeof t === "string",
+              ),
+            }
+          : {}),
+        ...(typeof item.isVegetarian === "boolean"
+          ? { isVegetarian: item.isVegetarian }
+          : {}),
+        ...(typeof item.isSpicy === "boolean" ? { isSpicy: item.isSpicy } : {}),
+      }))
+    : [];
+
+  return {
+    id: doc._id instanceof ObjectId ? doc._id.toString() : String(doc._id),
+    managerId: typeof doc.managerId === "string" ? doc.managerId : "",
+    title: typeof doc.title === "string" ? doc.title : "",
+    description: typeof doc.description === "string" ? doc.description : "",
+    category: typeof doc.category === "string" ? doc.category : "",
+    servingStyle: typeof doc.servingStyle === "string" ? doc.servingStyle : "Buffet",
+    pricePerGuest:
+      typeof doc.pricePerGuest === "number"
+        ? doc.pricePerGuest
+        : typeof doc.basePrice === "number"
+          ? doc.basePrice
+          : 0,
+    minGuests: typeof doc.minGuests === "number" ? doc.minGuests : 10,
+    maxGuests: typeof doc.maxGuests === "number" ? doc.maxGuests : 500,
+    imageUrl,
+    images,
+    menuItems,
+    cuisineTypes: Array.isArray(doc.cuisineTypes)
+      ? doc.cuisineTypes.filter((c): c is string => typeof c === "string")
+      : [],
+    isAvailable: doc.isAvailable !== false,
+    isActive: doc.isActive !== false,
+    createdAt:
+      doc.createdAt instanceof Date
+        ? doc.createdAt.toISOString()
+        : new Date().toISOString(),
+    updatedAt:
+      doc.updatedAt instanceof Date
+        ? doc.updatedAt.toISOString()
+        : new Date().toISOString(),
+  };
+}
+
+export async function findManagerPackages(
+  managerId: string,
+  filters: {
+    q?: string;
+    category?: string;
+    isActive?: boolean;
+    page: number;
+    limit: number;
+  },
+): Promise<{
+  items: ManagerPackageRecord[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+}> {
+  const query: Filter<Document> = { managerId };
+  if (filters.q) {
+    query.$or = [
+      { title: { $regex: filters.q, $options: "i" } },
+      { description: { $regex: filters.q, $options: "i" } },
+      { category: { $regex: filters.q, $options: "i" } },
+    ];
+  }
+  if (filters.category) {
+    query.category = filters.category;
+  }
+  if (typeof filters.isActive === "boolean") {
+    query.isActive = filters.isActive;
+  }
+
+  const skip = (filters.page - 1) * filters.limit;
+  const [docs, total] = await Promise.all([
+    db
+      .collection("packages")
+      .find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(filters.limit)
+      .toArray(),
+    db.collection("packages").countDocuments(query),
+  ]);
+
+  return {
+    items: docs.map(toManagerPackageRecord),
+    pagination: {
+      page: filters.page,
+      limit: filters.limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / filters.limit)),
+    },
+  };
+}
+
+export async function findPackageRawById(id: string): Promise<Document | null> {
+  if (!ObjectId.isValid(id)) return null;
+  return db.collection("packages").findOne({ _id: new ObjectId(id) });
+}
+
+export async function createManagerPackage(
+  managerId: string,
+  input: Record<string, unknown>,
+): Promise<ManagerPackageRecord> {
+  const now = new Date();
+  const images = Array.isArray(input.images)
+    ? (input.images as string[])
+    : typeof input.imageUrl === "string" && input.imageUrl
+      ? [input.imageUrl]
+      : [];
+  const imageUrl =
+    typeof input.imageUrl === "string" && input.imageUrl
+      ? input.imageUrl
+      : images[0] ?? null;
+
+  const doc = {
+    ...input,
+    managerId,
+    imageUrl,
+    images,
+    basePrice: input.pricePerGuest,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const result = await db.collection("packages").insertOne(doc);
+  return toManagerPackageRecord({ ...doc, _id: result.insertedId });
+}
+
+export async function updateManagerPackage(
+  id: string,
+  input: Record<string, unknown>,
+): Promise<ManagerPackageRecord | null> {
+  if (!ObjectId.isValid(id)) return null;
+
+  const $set: Record<string, unknown> = { ...input, updatedAt: new Date() };
+  if (typeof input.pricePerGuest === "number") {
+    $set.basePrice = input.pricePerGuest;
+  }
+  if (Array.isArray(input.images) && input.imageUrl === undefined) {
+    $set.imageUrl = (input.images as string[])[0] ?? null;
+  }
+
+  const updated = await db
+    .collection("packages")
+    .findOneAndUpdate(
+      { _id: new ObjectId(id) },
+      { $set },
+      { returnDocument: "after" },
+    );
+
+  return updated ? toManagerPackageRecord(updated) : null;
+}
+
+export async function deleteOrArchiveManagerPackage(
+  id: string,
+): Promise<{ deleted: boolean; archived: boolean }> {
+  if (!ObjectId.isValid(id)) {
+    return { deleted: false, archived: false };
+  }
+
+  const bookingsCount = await db
+    .collection("bookings")
+    .countDocuments({ packageId: id });
+
+  if (bookingsCount > 0) {
+    // Preserve historical booking records by soft-deleting/archiving the package
+    await db.collection("packages").updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { isActive: false, isAvailable: false, updatedAt: new Date() } },
+    );
+    return { deleted: false, archived: true };
+  }
+
+  const result = await db.collection("packages").deleteOne({ _id: new ObjectId(id) });
+  return { deleted: result.deletedCount === 1, archived: false };
+}

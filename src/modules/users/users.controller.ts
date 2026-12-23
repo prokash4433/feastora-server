@@ -3,8 +3,12 @@ import { sendSuccess } from "../../utils/api-response.js";
 import { asyncHandler } from "../../utils/async-handler.js";
 import { AppError } from "../../utils/app-error.js";
 import { changeUserRole } from "./users.service.js";
-import { findById, updateProfile } from "./users.repository.js";
-import { roleSchema } from "./users.validation.js";
+import { findById, updateBusinessProfile, updateProfile } from "./users.repository.js";
+import {
+  roleSchema,
+  updateBusinessProfileSchema,
+  updateProfileSchema,
+} from "./users.validation.js";
 
  
 export const getMe: RequestHandler = asyncHandler(async (req, res) => {
@@ -19,20 +23,26 @@ export const updateMeHandler: RequestHandler = asyncHandler(async (req, res) => 
   const actor = req.user;
   if (!actor) throw AppError.unauthorized();
 
-  const body = (req.body ?? {}) as Record<string, unknown>;
-  const updated = await updateProfile(actor.id, {
-    ...(typeof body.name === "string" ? { name: body.name } : {}),
-    ...(typeof body.image === "string" || body.image === null
-      ? { image: body.image }
-      : {}),
-    ...(typeof body.phone === "string" ? { phone: body.phone } : {}),
-    ...(typeof body.address === "string" ? { address: body.address } : {}),
-  });
+  const input = updateProfileSchema.parse(req.body ?? {});
+  const updated = await updateProfile(actor.id, input);
 
   if (!updated) {
     throw AppError.notFound("User not found.", "USER_NOT_FOUND");
   }
   sendSuccess(res, updated, "Profile updated.");
+});
+
+export const updateBusinessHandler: RequestHandler = asyncHandler(async (req, res) => {
+  const actor = req.user;
+  if (!actor) throw AppError.unauthorized();
+
+  const input = updateBusinessProfileSchema.parse(req.body ?? {});
+  const updated = await updateBusinessProfile(actor.id, input);
+
+  if (!updated) {
+    throw AppError.notFound("User not found.", "USER_NOT_FOUND");
+  }
+  sendSuccess(res, updated, "Business profile updated.");
 });
 
 /**
