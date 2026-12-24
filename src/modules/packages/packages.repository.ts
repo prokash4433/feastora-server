@@ -624,18 +624,38 @@ function toManagerPackageRecord(doc: Document): ManagerPackageRecord {
 
   return {
     id: doc._id instanceof ObjectId ? doc._id.toString() : String(doc._id),
-    managerId: typeof doc.managerId === "string" ? doc.managerId : "",
-    title: typeof doc.title === "string" ? doc.title : "",
+    // Seeded documents store managerId as ObjectId; manager-created ones as
+    // a plain string — both must surface as the same string id.
+    managerId:
+      typeof doc.managerId === "string"
+        ? doc.managerId
+        : doc.managerId instanceof ObjectId
+          ? doc.managerId.toString()
+          : "",
+    // Seeded documents use `name`, manager CRUD uses `title` — read either.
+    title:
+      typeof doc.title === "string" && doc.title
+        ? doc.title
+        : typeof doc.name === "string"
+          ? doc.name
+          : "",
     description: typeof doc.description === "string" ? doc.description : "",
     category: typeof doc.category === "string" ? doc.category : "",
     servingStyle: typeof doc.servingStyle === "string" ? doc.servingStyle : "Buffet",
     pricePerGuest:
       typeof doc.pricePerGuest === "number"
         ? doc.pricePerGuest
-        : typeof doc.basePrice === "number"
-          ? doc.basePrice
-          : 0,
-    minGuests: typeof doc.minGuests === "number" ? doc.minGuests : 10,
+        : typeof doc.pricePerPerson === "number"
+          ? doc.pricePerPerson
+          : typeof doc.basePrice === "number"
+            ? doc.basePrice
+            : 0,
+    minGuests:
+      typeof doc.minGuests === "number"
+        ? doc.minGuests
+        : typeof doc.minGuestCount === "number"
+          ? doc.minGuestCount
+          : 10,
     maxGuests: typeof doc.maxGuests === "number" ? doc.maxGuests : 500,
     imageUrl,
     images,
@@ -669,17 +689,41 @@ export async function findManagerPackages(
   items: ManagerPackageRecord[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
 }> {
-  const query: Filter<Document> = { managerId };
+  // Seeded packages store managerId as ObjectId, manager-created ones as a
+  // string — match BOTH forms or the list silently comes back empty.
+  const query: Filter<Document> = {};
+  if (ObjectId.isValid(managerId)) {
+    query.managerId = { $in: [managerId, new ObjectId(managerId)] };
+  } else {
+    query.managerId = managerId;
+  }
+
+  const and: Filter<Document>[] = [];
   if (filters.q) {
-    query.$or = [
-      { title: { $regex: filters.q, $options: "i" } },
-      { description: { $regex: filters.q, $options: "i" } },
-      { category: { $regex: filters.q, $options: "i" } },
-    ];
+    const pattern = { $regex: escapeRegex(filters.q), $options: "i" };
+    and.push({
+      $or: [
+        { name: pattern },
+        { title: pattern },
+        { description: pattern },
+        { category: pattern },
+      ],
+    });
   }
   if (filters.category) {
-    query.category = filters.category;
+    // `category` arrives as a slug or a display name; seeded documents only
+    // carry `categoryId`, so resolve it and match either representation.
+    const categoryDoc = await db
+      .collection(CATEGORIES_COLLECTION)
+      .findOne(
+        { $or: [{ slug: filters.category }, { name: filters.category }] },
+        { projection: { _id: 1 } },
+      );
+    const or: Filter<Document>[] = [{ category: filters.category }];
+    if (categoryDoc) or.push({ categoryId: categoryDoc._id });
+    and.push({ $or: or });
   }
+  if (and.length > 0) query.$and = and;
   if (typeof filters.isActive === "boolean") {
     query.isActive = filters.isActive;
   }
@@ -712,6 +756,72 @@ export async function findPackageRawById(id: string): Promise<Document | null> {
   return db.collection("packages").findOne({ _id: new ObjectId(id) });
 }
 
+/**
+ * Inline `menuItems[]` from a manager CRUD payload → documents for the
+ * dedicated `package_menu_items` collection (the only place the public
+ * menu endpoints read from), ordered by course then position.
+ */
+function buildMenuItemDocs(packageId: ObjectId, input: unknown): Document[] {
+  if (!Array.isArray(input)) return [];
+  const items = input as Array<Record<string, unknown>>;
+  const docs: Document[] = [];
+  MENU_COURSES.forEach((course, courseOrder) => {
+    items
+      .filter((item) => item.course === course)
+      .forEach((item, itemOrder) => {
+        docs.push({
+          _id: new ObjectId(),
+          packageId,
+          name: typeof item.name === "string" ? item.name : "",
+          description: typeof item.description === "string" ? item.description : "",
+          course,
+          courseOrder,
+          itemOrder,
+          image: typeof item.image === "string" ? item.image : null,
+          tags: Array.isArray(item.dietaryTags)
+            ? item.dietaryTags.filter((tag): tag is string => typeof tag === "string")
+            : [],
+          ...(typeof item.isVegetarian === "boolean"
+            ? { isVegetarian: item.isVegetarian }
+            : {}),
+          ...(typeof item.isSpicy === "boolean" ? { isSpicy: item.isSpicy } : {}),
+        });
+      });
+  });
+  return docs;
+}
+
+/**
+ * Resolve a category given its slug or display name (manager CRUD accepts
+ * either). Returns `null` when no category matches.
+ */
+export async function findCategoryIdByNameOrSlug(
+  category: string,
+): Promise<ObjectId | null> {
+  const doc = await db
+    .collection(CATEGORIES_COLLECTION)
+    .findOne(
+      { $or: [{ slug: category }, { name: category }] },
+      { projection: { _id: 1 } },
+    );
+  return doc ? (doc._id as ObjectId) : null;
+}
+
+/** Replace a package's menu items wholesale (create and update share this). */
+async function replaceMenuItems(packageId: ObjectId, input: unknown): Promise<void> {
+  const collection = db.collection(PACKAGE_MENU_ITEMS_COLLECTION);
+  await collection.deleteMany({ packageId });
+  const docs = buildMenuItemDocs(packageId, input);
+  if (docs.length > 0) await collection.insertMany(docs);
+}
+
+/**
+ * Insert a manager-created package in the SAME canonical shape the public
+ * catalogue reads (`name`, `pricePerPerson`, `minGuestCount`, `visibility`,
+ * `deletedAt`, `categoryId`) — otherwise a created package is invisible to
+ * `/packages` and to every page built on it, while `/manager/packages` and
+ * the public catalogue disagree about what exists.
+ */
 export async function createManagerPackage(
   managerId: string,
   input: Record<string, unknown>,
@@ -727,17 +837,30 @@ export async function createManagerPackage(
       ? input.imageUrl
       : images[0] ?? null;
 
+  // `title` (manager CRUD) is stored as `name` too, which is what every
+  // public read path and the booking snapshot use.
+  const title = typeof input.title === "string" ? input.title : "";
+
   const doc = {
     ...input,
+    name: title,
     managerId,
+    categoryId: input.categoryId,
+    pricePerPerson:
+      typeof input.pricePerGuest === "number" ? input.pricePerGuest : 0,
+    minGuestCount: typeof input.minGuests === "number" ? input.minGuests : 10,
+    currency: "BDT",
     imageUrl,
     images,
     basePrice: input.pricePerGuest,
+    visibility: "visible",
+    deletedAt: null,
     createdAt: now,
     updatedAt: now,
   };
 
   const result = await db.collection("packages").insertOne(doc);
+  await replaceMenuItems(result.insertedId, input.menuItems);
   return toManagerPackageRecord({ ...doc, _id: result.insertedId });
 }
 
@@ -748,8 +871,17 @@ export async function updateManagerPackage(
   if (!ObjectId.isValid(id)) return null;
 
   const $set: Record<string, unknown> = { ...input, updatedAt: new Date() };
+  // Keep the canonical public fields in lockstep with the manager-CRUD
+  // aliases, otherwise an edit changes one view and not the other.
+  if (typeof input.title === "string") {
+    $set.name = input.title;
+  }
   if (typeof input.pricePerGuest === "number") {
     $set.basePrice = input.pricePerGuest;
+    $set.pricePerPerson = input.pricePerGuest;
+  }
+  if (typeof input.minGuests === "number") {
+    $set.minGuestCount = input.minGuests;
   }
   if (Array.isArray(input.images) && input.imageUrl === undefined) {
     $set.imageUrl = (input.images as string[])[0] ?? null;
@@ -762,8 +894,13 @@ export async function updateManagerPackage(
       { $set },
       { returnDocument: "after" },
     );
+  if (!updated) return null;
 
-  return updated ? toManagerPackageRecord(updated) : null;
+  // Mirror inline menuItems into the collection the public menu endpoints read.
+  if (Array.isArray(input.menuItems)) {
+    await replaceMenuItems(updated._id, input.menuItems);
+  }
+  return toManagerPackageRecord(updated);
 }
 
 export async function deleteOrArchiveManagerPackage(
@@ -773,19 +910,33 @@ export async function deleteOrArchiveManagerPackage(
     return { deleted: false, archived: false };
   }
 
+  // Bookings store packageId as an ObjectId (see createBooking) — counting
+  // on the raw string always returned 0 and hard-deleted packages that had
+  // live bookings (FR-063 requires a soft delete in that case).
+  const packageObjectId = new ObjectId(id);
   const bookingsCount = await db
     .collection("bookings")
-    .countDocuments({ packageId: id });
+    .countDocuments({ packageId: { $in: [id, packageObjectId] } });
 
   if (bookingsCount > 0) {
-    // Preserve historical booking records by soft-deleting/archiving the package
+    // Preserve historical booking records by archiving the package AND
+    // hiding it from the public catalogue (visibility drives /packages).
     await db.collection("packages").updateOne(
-      { _id: new ObjectId(id) },
-      { $set: { isActive: false, isAvailable: false, updatedAt: new Date() } },
+      { _id: packageObjectId },
+      {
+        $set: {
+          isActive: false,
+          isAvailable: false,
+          visibility: "hidden",
+          updatedAt: new Date(),
+        },
+      },
     );
     return { deleted: false, archived: true };
   }
 
-  const result = await db.collection("packages").deleteOne({ _id: new ObjectId(id) });
+  const result = await db
+    .collection("packages")
+    .deleteOne({ _id: packageObjectId });
   return { deleted: result.deletedCount === 1, archived: false };
 }

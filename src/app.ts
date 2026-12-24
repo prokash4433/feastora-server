@@ -3,8 +3,10 @@ import express, { Router, type Express } from "express";
 import helmet from "helmet";
 import path from "node:path";
 import { corsOptions } from "./config/cors.js";
+import { env } from "./config/env.js";
 import { errorHandler } from "./middlewares/error-handler.js";
 import { notFoundHandler } from "./middlewares/not-found.js";
+import { adminRouter } from "./modules/admin/admin.routes.js";
 import { aiRouter } from "./modules/ai/ai.routes.js";
 import { analyticsRouter } from "./modules/analytics/analytics.routes.js";
 import { bookingsRouter } from "./modules/bookings/bookings.routes.js";
@@ -41,13 +43,26 @@ export function createApp(): Express {
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
   app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));
 
-  // Public info route (no auth required)
+  // Public info route (no auth required) — also the deploy runbook's first
+  // smoke test ("GET / returns the Feastora API banner").
   app.get("/", (_req, res) => {
-    res.send("hi iam a prokash");
+    res.json({
+      success: true,
+      message: "Feastora API",
+      data: {
+        service: "feastora-server",
+        version: process.env.npm_package_version ?? "0.1.0",
+        environment: env.NODE_ENV,
+        health: "/api/v1/health",
+        apiBase: "/api/v1",
+        timestamp: new Date().toISOString(),
+      },
+    });
   });
 
   // Feature routers — one module per bounded context, one mount point
   const apiRouter = Router();
+  apiRouter.use(adminRouter);
   apiRouter.use(healthRouter);
   apiRouter.use(categoriesRouter);
   apiRouter.use(packagesRouter);

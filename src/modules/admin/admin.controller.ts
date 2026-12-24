@@ -1,0 +1,236 @@
+import type { Request, Response } from "express";
+import { sendSuccess } from "../../utils/api-response.js";
+import * as adminService from "./admin.service.js";
+import {
+  bookingsQuerySchema,
+  createCategorySchema,
+  createManagerSchema,
+  customersQuerySchema,
+  dateRangeSchema,
+  managersQuerySchema,
+  packagesQuerySchema,
+  paginationQuerySchema,
+  transactionsQuerySchema,
+  updateBookingStatusSchema,
+  updateCategorySchema,
+  updateCategoryStatusSchema,
+  updatePackageAdminSchema,
+  updatePackageVisibilitySchema,
+  updateRoleSchema,
+  updateStatusSchema,
+  updateUserSchema,
+} from "./admin.validation.js";
+
+function paramId(req: Request): string {
+  const raw = req.params.id;
+  return Array.isArray(raw) ? (raw[0] ?? "") : (raw ?? "");
+}
+
+// Dashboard
+export async function getStatsHandler(req: Request, res: Response) {
+  const range = dateRangeSchema.parse(req.query.range);
+  const data = await adminService.getDashboardStats(range);
+  sendSuccess(res, { message: "Admin dashboard stats", data });
+}
+
+export async function getRevenueHandler(req: Request, res: Response) {
+  const range = dateRangeSchema.parse(req.query.range);
+  const data = await adminService.getRevenueAnalytics(range);
+  sendSuccess(res, { message: "Revenue analytics", data });
+}
+
+export async function getBookingsAnalyticsHandler(req: Request, res: Response) {
+  const range = dateRangeSchema.parse(req.query.range);
+  const data = await adminService.getBookingAnalytics(range);
+  sendSuccess(res, { message: "Booking analytics", data });
+}
+
+export async function getUserGrowthHandler(req: Request, res: Response) {
+  const range = dateRangeSchema.parse(req.query.range);
+  const data = await adminService.getUserGrowthAnalytics(range);
+  sendSuccess(res, { message: "User growth analytics", data });
+}
+
+export async function getActivitiesHandler(_req: Request, res: Response) {
+  const data = await adminService.getRecentActivities();
+  sendSuccess(res, { message: "Recent platform activities", data });
+}
+
+// Managers
+export async function listManagersHandler(req: Request, res: Response) {
+  const query = managersQuerySchema.parse(req.query);
+  const data = await adminService.listManagers(query);
+  sendSuccess(res, { message: "Managers list", data });
+}
+
+export async function createManagerHandler(req: Request, res: Response) {
+  const body = createManagerSchema.parse(req.body);
+  const data = await adminService.createManager(body);
+  sendSuccess(res, { statusCode: 201, message: "Manager created", data });
+}
+
+export async function getManagerHandler(req: Request, res: Response) {
+  const data = await adminService.getManagerDetail(paramId(req));
+  sendSuccess(res, { message: "Manager details", data });
+}
+
+export async function updateManagerHandler(req: Request, res: Response) {
+  const body = updateUserSchema.parse(req.body);
+  const data = await adminService.updateManager(paramId(req), body);
+  sendSuccess(res, { message: "Manager updated", data });
+}
+
+export async function updateManagerStatusHandler(req: Request, res: Response) {
+  const body = updateStatusSchema.parse(req.body);
+  const data = await adminService.updateManagerStatus(paramId(req), body.status);
+  sendSuccess(res, { message: "Manager status updated", data });
+}
+
+export async function deleteManagerHandler(req: Request, res: Response) {
+  const data = await adminService.deleteManager(paramId(req));
+  sendSuccess(res, { message: "Manager deleted", data });
+}
+
+// Customers
+export async function listCustomersHandler(req: Request, res: Response) {
+  const query = customersQuerySchema.parse(req.query);
+  const data = await adminService.listCustomers(query);
+  sendSuccess(res, { message: "Customers list", data });
+}
+
+export async function getCustomerHandler(req: Request, res: Response) {
+  const data = await adminService.getCustomerDetail(paramId(req));
+  sendSuccess(res, { message: "Customer details", data });
+}
+
+export async function updateCustomerHandler(req: Request, res: Response) {
+  const body = updateUserSchema.parse(req.body);
+  const data = await adminService.updateCustomer(paramId(req), body);
+  sendSuccess(res, { message: "Customer updated", data });
+}
+
+export async function changeCustomerRoleHandler(req: Request, res: Response) {
+  const body = updateRoleSchema.parse(req.body);
+  const data = await adminService.changeCustomerRole(paramId(req), body.role, req.user!.id);
+  sendSuccess(res, { message: "User role updated", data });
+}
+
+export async function updateCustomerStatusHandler(req: Request, res: Response) {
+  const body = updateStatusSchema.parse(req.body);
+  const data = await adminService.updateCustomerStatus(paramId(req), body.status, req.user!.id);
+  sendSuccess(res, { message: "User status updated", data });
+}
+
+export async function deleteCustomerHandler(req: Request, res: Response) {
+  const data = await adminService.deleteCustomer(paramId(req), req.user!.id);
+  sendSuccess(res, { message: "User deleted", data });
+}
+
+// Packages
+export async function listPackagesHandler(req: Request, res: Response) {
+  const query = packagesQuerySchema.parse(req.query);
+  const data = await adminService.listPackages(query);
+  sendSuccess(res, { message: "Packages list", data });
+}
+
+export async function getPackageHandler(req: Request, res: Response) {
+  const data = await adminService.getPackageDetail(paramId(req));
+  sendSuccess(res, { message: "Package details", data });
+}
+
+export async function updatePackageHandler(req: Request, res: Response) {
+  const body = updatePackageAdminSchema.parse(req.body);
+  const data = await adminService.updatePackage(paramId(req), body);
+  sendSuccess(res, { message: "Package updated", data });
+}
+
+export async function updatePackageVisibilityHandler(req: Request, res: Response) {
+  const body = updatePackageVisibilitySchema.parse(req.body);
+  const data = await adminService.updatePackage(paramId(req), body);
+  sendSuccess(res, { message: "Package visibility updated", data });
+}
+
+export async function deletePackageHandler(req: Request, res: Response) {
+  const data = await adminService.deletePackage(paramId(req));
+  sendSuccess(res, { message: "Package deleted", data });
+}
+
+// Categories
+export async function listCategoriesHandler(req: Request, res: Response) {
+  const query = paginationQuerySchema.parse(req.query);
+  const data = await adminService.listCategories(query);
+  sendSuccess(res, { message: "Categories list", data });
+}
+
+export async function createCategoryHandler(req: Request, res: Response) {
+  const body = createCategorySchema.parse(req.body);
+  const data = await adminService.createCategory(body);
+  sendSuccess(res, { statusCode: 201, message: "Category created", data });
+}
+
+export async function getCategoryHandler(req: Request, res: Response) {
+  const data = await adminService.getCategoryDetail(paramId(req));
+  sendSuccess(res, { message: "Category details", data });
+}
+
+export async function updateCategoryHandler(req: Request, res: Response) {
+  const body = updateCategorySchema.parse(req.body);
+  const data = await adminService.updateCategory(paramId(req), body);
+  sendSuccess(res, { message: "Category updated", data });
+}
+
+export async function updateCategoryStatusHandler(req: Request, res: Response) {
+  const body = updateCategoryStatusSchema.parse(req.body);
+  const data = await adminService.updateCategory(paramId(req), { isActive: body.isActive });
+  sendSuccess(res, { message: "Category status updated", data });
+}
+
+export async function deleteCategoryHandler(req: Request, res: Response) {
+  const data = await adminService.deleteCategory(paramId(req));
+  sendSuccess(res, { message: "Category deleted", data });
+}
+
+// Bookings
+export async function listBookingsHandler(req: Request, res: Response) {
+  const query = bookingsQuerySchema.parse(req.query);
+  const data = await adminService.listBookings(query);
+  sendSuccess(res, { message: "Bookings list", data });
+}
+
+export async function listReportedBookingsHandler(req: Request, res: Response) {
+  const query = bookingsQuerySchema.parse({ ...req.query, reportedOnly: true });
+  const data = await adminService.listBookings(query);
+  sendSuccess(res, { message: "Reported bookings list", data });
+}
+
+export async function getBookingHandler(req: Request, res: Response) {
+  const data = await adminService.getBookingDetail(paramId(req));
+  sendSuccess(res, { message: "Booking details", data });
+}
+
+export async function updateBookingStatusHandler(req: Request, res: Response) {
+  const body = updateBookingStatusSchema.parse(req.body);
+  const data = await adminService.updateBookingStatus(
+    paramId(req),
+    body.bookingStatus,
+    body.adminNotes,
+  );
+  sendSuccess(res, { message: "Booking status updated", data });
+}
+
+// Transactions
+export async function listTransactionsHandler(req: Request, res: Response) {
+  const query = transactionsQuerySchema.parse(req.query);
+  const data = await adminService.listTransactions(query);
+  sendSuccess(res, { message: "Transactions list", data });
+}
+
+export async function getTransactionHandler(req: Request, res: Response) {
+  const data = await adminService.getTransactionDetail(paramId(req));
+  sendSuccess(res, { message: "Transaction details", data });
+}
+
+export async function getTransactionsSummaryHandler(_req: Request, res: Response) {
+  const data = await adminService.getTransactionsSummary();
+  sendSuccess(res, { message: "Transactions summary", data });
+}

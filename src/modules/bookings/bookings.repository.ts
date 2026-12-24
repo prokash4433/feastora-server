@@ -10,6 +10,8 @@ export interface BookingPackageSnapshot {
   image?: string;
   categoryName?: string;
   minGuestCount: number;
+  /** Legacy documents only — carried through for older booking records. */
+  servingStyle?: string;
 }
 
 export interface NewBookingData {
@@ -68,7 +70,10 @@ function toBookingRecord(doc: BookingDoc): BookingRecord {
     managerId: doc.managerId.toString(),
     packageId: doc.packageId.toString(),
     packageSnapshot: doc.packageSnapshot,
-    eventDate: doc.eventDate,
+    // Older documents may predate the required eventDate field — normalise
+    // so a single malformed record can't crash every booking page's
+    // `eventDate.slice(...)` rendering.
+    eventDate: typeof doc.eventDate === "string" ? doc.eventDate : "",
     eventLocation: doc.eventLocation,
     ...(doc.eventType ? { eventType: doc.eventType } : {}),
     guestCount: doc.guestCount,
@@ -104,33 +109,132 @@ export async function findBookingsByCustomer(
   return docs.map(toBookingRecord);
 }
 
-export async function findManagerBookings(managerId: string): Promise<BookingRecord[]> {
-  if (!ObjectId.isValid(managerId)) return [];
+/**
+ * Filters supported by both the array and the paginated manager list query.
+ */
+export interface ManagerBookingsFilters {
+  status?: string;
+  paymentStatus?: string;
+  q?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}
+
+/** Escape user input before it is embedded in a $regex pattern. */
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Shared query builder for the manager's bookings. The bugs this replaces are
+ * why the endpoint always came back empty:
+ *   - `managerId` is stored as an ObjectId — filtering on the raw string
+ *     never matches a document;
+ *   - the status field is `bookingStatus`, not `status`;
+ *   - `q` searched `packageTitle`, a field that does not exist on any
+ *     document (the name lives in `packageSnapshot.name`).
+ * Returns `null` when the manager id is not a valid ObjectId.
+ */
+function buildManagerBookingsQuery(
+  managerId: string,
+  filters: ManagerBookingsFilters,
+): Record<string, unknown> | null {
+  if (!ObjectId.isValid(managerId)) return null;
+  const query: Record<string, unknown> = { managerId: new ObjectId(managerId) };
+  if (filters.status) query.bookingStatus = filters.status;
+  if (filters.paymentStatus) query.paymentStatus = filters.paymentStatus;
+  if (filters.q) {
+    const pattern = { $regex: escapeRegex(filters.q), $options: "i" };
+    query.$or = [
+      { customerName: pattern },
+      { customerEmail: pattern },
+      { eventLocation: pattern },
+      { "packageSnapshot.name": pattern },
+    ];
+  }
+  if (filters.dateFrom || filters.dateTo) {
+    const dateFilter: Record<string, string> = {};
+    if (filters.dateFrom) dateFilter.$gte = filters.dateFrom;
+    if (filters.dateTo) dateFilter.$lte = filters.dateTo;
+    query.eventDate = dateFilter;
+  }
+  return query;
+}
+
+/**
+ * Booking document → DTO. Tolerates both the canonical shape (created by
+ * `createBookingDoc`) and older documents that used `packageTitle` /
+ * `pricePerGuest` / `status`, so every read path agrees on one record shape.
+ */
+function docToRecord(doc: Document): BookingRecord {
+  return {
+    id: String(doc._id),
+    bookingRef: typeof doc.bookingRef === "string" ? doc.bookingRef : String(doc._id),
+    packageId:
+      typeof doc.packageId === "string"
+        ? doc.packageId
+        : doc.packageId instanceof ObjectId
+          ? doc.packageId.toString()
+          : "",
+    packageSnapshot:
+      doc.packageSnapshot && typeof doc.packageSnapshot === "object"
+        ? (doc.packageSnapshot as BookingPackageSnapshot)
+        : {
+            name: typeof doc.packageTitle === "string" ? doc.packageTitle : "",
+            pricePerPerson: typeof doc.pricePerGuest === "number" ? doc.pricePerGuest : 0,
+            currency: "usd",
+            minGuestCount: 10,
+            servingStyle: typeof doc.servingStyle === "string" ? doc.servingStyle : "Buffet",
+          },
+    managerId: doc.managerId instanceof ObjectId ? doc.managerId.toString() : typeof doc.managerId === "string" ? doc.managerId : "",
+    customerId: typeof doc.customerId === "string" ? doc.customerId : "",
+    customerName: typeof doc.customerName === "string" ? doc.customerName : "",
+    customerEmail: typeof doc.customerEmail === "string" ? doc.customerEmail : "",
+    eventDate: typeof doc.eventDate === "string" ? doc.eventDate : "",
+    guestCount: typeof doc.guestCount === "number" ? doc.guestCount : 0,
+    totalAmount:
+      typeof doc.totalAmount === "number"
+        ? doc.totalAmount
+        : typeof doc.totalPrice === "number"
+          ? doc.totalPrice
+          : 0,
+    currency: typeof doc.currency === "string" ? doc.currency : "usd",
+    eventLocation: typeof doc.eventLocation === "string" ? doc.eventLocation : "",
+    eventType: typeof doc.eventType === "string" ? doc.eventType : undefined,
+    specialInstructions:
+      typeof doc.specialInstructions === "string" ? doc.specialInstructions : undefined,
+    bookingStatus: (typeof doc.bookingStatus === "string"
+      ? doc.bookingStatus
+      : typeof doc.status === "string"
+        ? doc.status
+        : "Pending") as "Pending",
+    paymentStatus: (typeof doc.paymentStatus === "string"
+      ? doc.paymentStatus
+      : "Unpaid") as "Unpaid",
+    createdAt:
+      doc.createdAt instanceof Date
+        ? doc.createdAt.toISOString()
+        : new Date().toISOString(),
+  };
+}
+
+/**
+ * Full (unpaginated) list of a manager's bookings, newest first, enriched
+ * with the customers' current profile details. This is the shape the
+ * dashboard pages consume (`BookingCreatedRecord[]`).
+ */
+export async function findManagerBookingsFiltered(
+  managerId: string,
+  filters: ManagerBookingsFilters,
+): Promise<EnrichedManagerBooking[]> {
+  const query = buildManagerBookingsQuery(managerId, filters);
+  if (!query) return [];
   const docs = await db
-    .collection<BookingDoc>(BOOKINGS_COLLECTION)
-    .find({ managerId: new ObjectId(managerId) })
+    .collection(BOOKINGS_COLLECTION)
+    .find(query)
     .sort({ createdAt: -1 })
     .toArray();
-  return docs.map((d) => ({
-    id: d._id.toString(),
-    bookingRef: d.bookingRef,
-    customerId: d.customerId,
-    customerName: d.customerName,
-    customerEmail: d.customerEmail,
-    managerId: d.managerId.toString(),
-    packageId: d.packageId.toString(),
-    packageSnapshot: d.packageSnapshot,
-    eventDate: d.eventDate,
-    eventLocation: d.eventLocation,
-    ...(d.eventType ? { eventType: d.eventType } : {}),
-    guestCount: d.guestCount,
-    ...(d.specialInstructions ? { specialInstructions: d.specialInstructions } : {}),
-    totalAmount: d.totalAmount,
-    currency: d.currency,
-    bookingStatus: d.bookingStatus,
-    paymentStatus: d.paymentStatus,
-    createdAt: d.createdAt.toISOString(),
-  }));
+  return enrichBookingsWithCustomers(docs.map(docToRecord));
 }
 
 export async function findBookingById(id: string): Promise<BookingRecord | null> {
@@ -242,12 +346,7 @@ async function enrichBookingsWithCustomers(
 
 export async function findManagerBookingsPaginated(
   managerId: string,
-  filters: {
-    status?: string;
-    paymentStatus?: string;
-    q?: string;
-    dateFrom?: string;
-    dateTo?: string;
+  filters: ManagerBookingsFilters & {
     page: number;
     limit: number;
   },
@@ -255,86 +354,32 @@ export async function findManagerBookingsPaginated(
   items: EnrichedManagerBooking[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
 }> {
-  const query: Record<string, unknown> = { managerId };
-  if (filters.status) query.status = filters.status;
-  if (filters.paymentStatus) query.paymentStatus = filters.paymentStatus;
-  if (filters.q) {
-    query.$or = [
-      { packageTitle: { $regex: filters.q, $options: "i" } },
-      { customerName: { $regex: filters.q, $options: "i" } },
-      { customerEmail: { $regex: filters.q, $options: "i" } },
-      { eventLocation: { $regex: filters.q, $options: "i" } },
-    ];
-  }
-  if (filters.dateFrom || filters.dateTo) {
-    const dateFilter: Record<string, string> = {};
-    if (filters.dateFrom) dateFilter.$gte = filters.dateFrom;
-    if (filters.dateTo) dateFilter.$lte = filters.dateTo;
-    query.eventDate = dateFilter;
+  const query = buildManagerBookingsQuery(managerId, filters);
+  if (!query) {
+    return {
+      items: [],
+      pagination: {
+        page: filters.page,
+        limit: filters.limit,
+        total: 0,
+        totalPages: 1,
+      },
+    };
   }
 
   const skip = (filters.page - 1) * filters.limit;
   const [docs, total] = await Promise.all([
     db
-      .collection("bookings")
+      .collection(BOOKINGS_COLLECTION)
       .find(query)
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(filters.limit)
       .toArray(),
-    db.collection("bookings").countDocuments(query),
+    db.collection(BOOKINGS_COLLECTION).countDocuments(query),
   ]);
 
-  const records: BookingRecord[] = docs.map((doc) => ({
-    id: doc._id.toString(),
-    bookingRef: typeof doc.bookingRef === "string" ? doc.bookingRef : doc._id.toString(),
-    packageId: typeof doc.packageId === "string" ? doc.packageId : "",
-    packageSnapshot:
-      doc.packageSnapshot && typeof doc.packageSnapshot === "object"
-        ? (doc.packageSnapshot as BookingPackageSnapshot)
-        : {
-            name: typeof doc.packageTitle === "string" ? doc.packageTitle : "",
-            pricePerPerson: typeof doc.pricePerGuest === "number" ? doc.pricePerGuest : 0,
-            currency: "usd",
-            minGuestCount: 10,
-            servingStyle: typeof doc.servingStyle === "string" ? doc.servingStyle : "Buffet",
-          },
-    managerId: typeof doc.managerId === "string" ? doc.managerId : "",
-    customerId: typeof doc.customerId === "string" ? doc.customerId : "",
-    customerName: typeof doc.customerName === "string" ? doc.customerName : "",
-    customerEmail: typeof doc.customerEmail === "string" ? doc.customerEmail : "",
-    eventDate: typeof doc.eventDate === "string" ? doc.eventDate : "",
-    guestCount: typeof doc.guestCount === "number" ? doc.guestCount : 0,
-    totalAmount:
-      typeof doc.totalAmount === "number"
-        ? doc.totalAmount
-        : typeof doc.totalPrice === "number"
-          ? doc.totalPrice
-          : 0,
-    currency: typeof doc.currency === "string" ? doc.currency : "usd",
-    eventLocation: typeof doc.eventLocation === "string" ? doc.eventLocation : "",
-    eventType: typeof doc.eventType === "string" ? doc.eventType : undefined,
-    specialInstructions:
-      typeof doc.specialInstructions === "string" ? doc.specialInstructions : undefined,
-    bookingStatus: (typeof doc.bookingStatus === "string"
-      ? doc.bookingStatus
-      : typeof doc.status === "string"
-        ? doc.status
-        : "Pending") as "Pending",
-    paymentStatus: (typeof doc.paymentStatus === "string"
-      ? doc.paymentStatus
-      : "Unpaid") as "Unpaid",
-    createdAt:
-      doc.createdAt instanceof Date
-        ? doc.createdAt.toISOString()
-        : new Date().toISOString(),
-    updatedAt:
-      doc.updatedAt instanceof Date
-        ? doc.updatedAt.toISOString()
-        : new Date().toISOString(),
-  }));
-
-  const items = await enrichBookingsWithCustomers(records);
+  const items = await enrichBookingsWithCustomers(docs.map(docToRecord));
   return {
     items,
     pagination: {
@@ -361,7 +406,12 @@ export async function updateBookingDecision(
   reason?: string,
 ): Promise<BookingRecord | null> {
   if (!ObjectId.isValid(id)) return null;
-  const $set: Record<string, unknown> = { status, updatedAt: new Date() };
+  // `bookingStatus` is the canonical field every reader consults; writing
+  // `status` instead left decisions invisible to /bookings/me and detail views.
+  const $set: Record<string, unknown> = {
+    bookingStatus: status,
+    updatedAt: new Date(),
+  };
   if (reason) $set.rejectionReason = reason;
 
   const updated = await db

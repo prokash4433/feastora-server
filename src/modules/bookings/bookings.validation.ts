@@ -46,8 +46,15 @@ export const managerBookingsQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
   dateFrom: z.string().trim().optional(),
   dateTo: z.string().trim().optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(10),
+  /**
+   * Pagination is opt-in: when neither `page` nor `limit` is supplied the
+   * handler returns the manager's full booking list as a plain array (the
+   * shape the dashboard pages consume, same as `/bookings/me`); supplying
+   * either switches the response to the `{ items, pagination }` meta block
+   * documented in feastora-docs/api-documentation.md §1.4.
+   */
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
 });
 
 export const bookingDecisionSchema = z.object({

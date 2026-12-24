@@ -121,10 +121,11 @@ export function unsavePackageForUser(
 }
 
 
-import { ownsResource } from "../../middlewares/authorize.js";
+import { ObjectId } from "mongodb";
 import {
   createManagerPackage,
   deleteOrArchiveManagerPackage,
+  findCategoryIdByNameOrSlug,
   findManagerPackages,
   findPackageRawById,
   updateManagerPackage,
@@ -143,6 +144,20 @@ export async function listManagerPackages(
   return findManagerPackages(managerId, query);
 }
 
+/**
+ * Ownership comparisons must not depend on how `managerId` was stored:
+ * seeded documents hold an ObjectId, manager-created ones a string.
+ */
+function isOwner(managerId: string, rawOwnerId: unknown): boolean {
+  return (
+    typeof rawOwnerId === "string"
+      ? rawOwnerId
+      : rawOwnerId instanceof ObjectId
+        ? rawOwnerId.toString()
+        : ""
+  ) === managerId;
+}
+
 export async function createPackageForManager(
   managerId: string,
   input: CreatePackageInput,
@@ -153,7 +168,16 @@ export async function createPackageForManager(
       "INVALID_GUEST_RANGE",
     );
   }
-  return createManagerPackage(managerId, input);
+  // The public catalogue joins categories by ObjectId — resolve the provided
+  // slug/name so the created package is a first-class catalogue document.
+  const categoryId = await findCategoryIdByNameOrSlug(input.category);
+  if (!categoryId) {
+    throw AppError.badRequest(
+      `Category "${input.category}" does not exist.`,
+      "CATEGORY_NOT_FOUND",
+    );
+  }
+  return createManagerPackage(managerId, { ...input, categoryId });
 }
 
 export async function updatePackageForManager(
@@ -166,7 +190,7 @@ export async function updatePackageForManager(
   if (!existing) {
     throw AppError.notFound("Package not found.", "PACKAGE_NOT_FOUND");
   }
-  if (role !== "admin" && !ownsResource(managerId, existing.managerId as string)) {
+  if (role !== "admin" && !isOwner(managerId, existing.managerId)) {
     throw AppError.forbidden("You do not own this package.");
   }
 
@@ -189,7 +213,19 @@ export async function updatePackageForManager(
     );
   }
 
-  const updated = await updateManagerPackage(packageId, input);
+  const patch: Record<string, unknown> = { ...input };
+  if (typeof input.category === "string") {
+    const categoryId = await findCategoryIdByNameOrSlug(input.category);
+    if (!categoryId) {
+      throw AppError.badRequest(
+        `Category "${input.category}" does not exist.`,
+        "CATEGORY_NOT_FOUND",
+      );
+    }
+    patch.categoryId = categoryId;
+  }
+
+  const updated = await updateManagerPackage(packageId, patch);
   if (!updated) {
     throw AppError.notFound("Package not found.", "PACKAGE_NOT_FOUND");
   }
@@ -205,7 +241,7 @@ export async function deletePackageForManager(
   if (!existing) {
     throw AppError.notFound("Package not found.", "PACKAGE_NOT_FOUND");
   }
-  if (role !== "admin" && !ownsResource(managerId, existing.managerId as string)) {
+  if (role !== "admin" && !isOwner(managerId, existing.managerId)) {
     throw AppError.forbidden("You do not own this package.");
   }
   return deleteOrArchiveManagerPackage(packageId);

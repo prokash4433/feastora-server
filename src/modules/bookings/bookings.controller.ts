@@ -13,6 +13,7 @@ import {
 import {
   findBookingById,
   findEnrichedBookingById,
+  findManagerBookingsFiltered,
   findManagerBookingsPaginated,
   updateBookingDecision,
   updateBookingStatus,
@@ -36,7 +37,18 @@ export const myBookingsHandler: RequestHandler = asyncHandler(async (req, res) =
 export const managerBookingsHandler: RequestHandler = asyncHandler(async (req, res) => {
   if (!req.user) throw AppError.unauthorized();
   const query = managerBookingsQuerySchema.parse(req.query);
-  const result = await findManagerBookingsPaginated(req.user.id, query);
+  // Opt-in pagination: no `page`/`limit` → the full list as a plain array
+  // (what the dashboard pages consume); either param → `{ items, pagination }`.
+  if (query.page === undefined && query.limit === undefined) {
+    const items = await findManagerBookingsFiltered(req.user.id, query);
+    sendSuccess(res, items, "OK");
+    return;
+  }
+  const result = await findManagerBookingsPaginated(req.user.id, {
+    ...query,
+    page: query.page ?? 1,
+    limit: query.limit ?? 10,
+  });
   sendSuccess(res, result, "OK");
 });
 

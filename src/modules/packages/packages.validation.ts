@@ -103,6 +103,13 @@ export const menuItemSchema = z.object({
 export const createPackageSchema = z.object({
   title: z.string().trim().min(3, "Title must be at least 3 characters").max(150),
   description: z.string().trim().min(10, "Description must be at least 10 characters").max(3000),
+  /**
+   * Free-form manager note shown on the package detail page
+   * (`additionalInfo`). Optional because older clients never sent it — but it
+   * must be declared, otherwise zod strips it and the field silently never
+   * reaches MongoDB.
+   */
+  additionalInfo: z.string().trim().max(1000, "Additional information must be 1000 characters or fewer").optional(),
   category: z.string().trim().min(1, "Category is required").max(100),
   servingStyle: z.enum(SERVING_STYLES).default("Buffet"),
   pricePerGuest: z.coerce.number().min(1, "Price per guest must be at least 1"),

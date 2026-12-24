@@ -67,9 +67,13 @@ npm install
 # 2. Configure environment
 Copy-Item .env.example .env     # then adjust values if needed
 
-# 3. Start the dev API (http://localhost:4000)
+# 3. Start the dev API (http://localhost:5000)
 npm run dev
 ```
+
+The API boots **without** MongoDB in development (health reports
+`status: "degraded"` and a background timer keeps retrying), so a slow or
+unreachable database never keeps the server from starting.
 
 **Prerequisites:** Node.js ≥ 20.19. MongoDB is optional for booting in
 development (the health endpoint then reports `status: "degraded"`), but
@@ -80,8 +84,8 @@ required for real data work — use a local MongoDB or MongoDB Atlas.
 | Command                           | Description                                       |
 | --------------------------------- | ------------------------------------------------- |
 | `npm run dev`                     | Run with hot reload (`tsx watch`)                 |
-| `npm run build`                   | Compile to `dist/` (`tsc -p tsconfig.build.json`) |
-| `npm start`                       | Run the compiled build                            |
+| `npm run build`                   | Clean `dist/` then compile (`tsc`)                |
+| `npm start`                       | Run the compiled build (rebuilds first if stale)  |
 | `npm run typecheck`               | `tsc --noEmit` (strict)                           |
 | `npm run lint`                    | ESLint over the whole project                     |
 | `npm run format` / `format:check` | Prettier write / verify                           |
@@ -90,12 +94,14 @@ required for real data work — use a local MongoDB or MongoDB Atlas.
 
 Defined in [`.env.example`](.env.example) — copy to `.env` (never committed).
 
-| Variable       | Purpose                                 | Default                 |
-| -------------- | --------------------------------------- | ----------------------- |
-| `NODE_ENV`     | `development` \| `test` \| `production` | `development`           |
-| `PORT`         | API port                                | `4000`                  |
-| `MONGODB_URI`  | MongoDB connection string (secret)      | local `feastora` db     |
-| `CORS_ORIGINS` | Comma-separated allowed origins         | `http://localhost:3000` |
+| Variable         | Purpose                                 | Default                 |
+| ---------------- | --------------------------------------- | ----------------------- |
+| `NODE_ENV`       | `development` \| `test` \| `production` | `development`           |
+| `PORT`           | API port                                | `5000`                  |
+| `MONGODB_URI`    | MongoDB connection string (secret)      | local `feastoraDB` db   |
+| `CORS_ORIGINS`   | Comma-separated allowed origins         | `http://localhost:3000` |
+| `BETTER_AUTH_URL`| Client origin (JWT issuer + JWKS base)  | `http://localhost:3000` |
+| `MAX_HTTP_HEADER_SIZE` | Request-header ceiling in bytes    | `131072` (128 KiB)      |
 
 Later stages add `BETTER_AUTH_SECRET`, `STRIPE_SECRET_KEY`,
 `STRIPE_WEBHOOK_SECRET`, `GEMINI_API_KEY`, Google OAuth credentials — all
