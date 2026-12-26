@@ -103,11 +103,30 @@ export const bookingsQuerySchema = paginationQuerySchema.extend({
   bookingStatus: z.string().trim().optional().default("all"),
   paymentStatus: z.string().trim().optional().default("all"),
   eventDate: z.string().trim().optional().default(""),
-  reportedOnly: z.coerce.boolean().optional().default(false),
+  // Query strings arrive as "true"/"false"; the reported-bookings handler
+  // merges a real boolean. `z.coerce.boolean()` would turn the string
+  // "false" into `true` (Boolean("false") === true) and silently filter
+  // every booking list down to reported-only rows.
+  reportedOnly: z
+    .union([z.boolean(), z.literal("true"), z.literal("false")])
+    .optional()
+    .default(false)
+    .transform((v) => v === true || v === "true"),
 });
 
 export const updateBookingStatusSchema = z.object({
-  bookingStatus: z.enum(["Pending", "Confirmed", "In Progress", "Completed", "Cancelled", "Flagged"]),
+  // "Preparation" exists in the database (set by the booking flow) and in
+  // the analytics aggregation — the enum must allow it or an admin can never
+  // move a booking back to that state (and revert paths fail with 400).
+  bookingStatus: z.enum([
+    "Pending",
+    "Confirmed",
+    "Preparation",
+    "In Progress",
+    "Completed",
+    "Cancelled",
+    "Flagged",
+  ]),
   adminNotes: z.string().trim().max(500).optional(),
 });
 

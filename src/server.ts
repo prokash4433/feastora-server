@@ -119,6 +119,21 @@ async function start(): Promise<void> {
   // step with the client's `--max-http-header-size`.
   const server = createServer({ maxHeaderSize: env.maxHttpHeaderSize }, app);
 
+  // Requests the HTTP parser rejects (oversized headers, malformed lines) are
+  // destroyed by Node's default handler with no response — the browser then
+  // shows a bare "Failed to fetch". Log them and answer with a real status so
+  // the failure is visible on both sides.
+  server.on("clientError", (error: Error, socket) => {
+    console.warn(
+      `[http] clientError from ${socket.remoteAddress ?? "?"}: ${error.message}`,
+    );
+    if (socket.writable) {
+      const status = /header/i.test(error.message) ? "431" : "400";
+      const text = status === "431" ? "Request Header Fields Too Large" : "Bad Request";
+      socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\n\r\n`);
+    }
+  });
+
   server.on("error", (error: NodeJS.ErrnoException) => {
     if (error.code === "EADDRINUSE") {
       console.error(`\n[server] Port ${port} is already in use.`);

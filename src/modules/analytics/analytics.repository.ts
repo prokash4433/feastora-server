@@ -51,7 +51,12 @@ export async function getManagerDashboardSummary(
   managerId: string,
   query: ManagerAnalyticsQuery = {},
 ): Promise<ManagerDashboardStats> {
-  const matchStage: Record<string, unknown> = { managerId };
+  // `bookings.managerId` and `packages.managerId` are stored as ObjectIds —
+  // matching the raw string returns zero documents. Hedge both forms so
+  // either storage style matches.
+  const managerOid = ObjectId.isValid(managerId) ? new ObjectId(managerId) : null;
+  const managerIdFilter = managerOid ? { $in: [managerOid, managerId] } : managerId;
+  const matchStage: Record<string, unknown> = { managerId: managerIdFilter };
 
   if (query.dateFrom || query.dateTo) {
     const createdAtFilter: Record<string, Date> = {};
@@ -69,7 +74,7 @@ export async function getManagerDashboardSummary(
           statusCounts: [
             {
               $group: {
-                _id: "$status",
+                _id: "$bookingStatus",
                 count: { $sum: 1 },
               },
             },
@@ -78,13 +83,13 @@ export async function getManagerDashboardSummary(
             {
               $match: {
                 paymentStatus: "Paid",
-                status: { $nin: ["Rejected", "Cancelled"] },
+                bookingStatus: { $nin: ["Rejected", "Cancelled"] },
               },
             },
             {
               $group: {
                 _id: null,
-                totalRevenue: { $sum: { $ifNull: ["$totalPrice", 0] } },
+                totalRevenue: { $sum: { $ifNull: ["$totalAmount", 0] } },
               },
             },
           ],
@@ -92,14 +97,14 @@ export async function getManagerDashboardSummary(
             {
               $match: {
                 paymentStatus: { $ne: "Paid" },
-                status: { $in: ["Confirmed", "Preparation", "In Progress", "Completed"] },
+                bookingStatus: { $in: ["Confirmed", "Preparation", "In Progress", "Completed"] },
               },
             },
             {
               $group: {
                 _id: null,
                 count: { $sum: 1 },
-                amount: { $sum: { $ifNull: ["$totalPrice", 0] } },
+                amount: { $sum: { $ifNull: ["$totalAmount", 0] } },
               },
             },
           ],
@@ -107,7 +112,7 @@ export async function getManagerDashboardSummary(
             {
               $match: {
                 paymentStatus: "Paid",
-                status: { $nin: ["Rejected", "Cancelled"] },
+                bookingStatus: { $nin: ["Rejected", "Cancelled"] },
               },
             },
             {
@@ -116,7 +121,7 @@ export async function getManagerDashboardSummary(
                   year: { $year: { $ifNull: ["$createdAt", new Date()] } },
                   month: { $month: { $ifNull: ["$createdAt", new Date()] } },
                 },
-                revenue: { $sum: { $ifNull: ["$totalPrice", 0] } },
+                revenue: { $sum: { $ifNull: ["$totalAmount", 0] } },
                 bookings: { $sum: 1 },
               },
             },
@@ -126,19 +131,19 @@ export async function getManagerDashboardSummary(
           popularPackages: [
             {
               $match: {
-                status: { $nin: ["Rejected", "Cancelled"] },
+                bookingStatus: { $nin: ["Rejected", "Cancelled"] },
               },
             },
             {
               $group: {
                 _id: "$packageId",
-                packageTitle: { $first: "$packageTitle" },
+                packageTitle: { $first: "$packageSnapshot.name" },
                 bookingsCount: { $sum: 1 },
                 totalRevenue: {
                   $sum: {
                     $cond: [
                       { $eq: ["$paymentStatus", "Paid"] },
-                      { $ifNull: ["$totalPrice", 0] },
+                      { $ifNull: ["$totalAmount", 0] },
                       0,
                     ],
                   },
@@ -186,13 +191,13 @@ export async function getManagerDashboardSummary(
 
   // Package counts for this manager
   const [totalPackages, activePackages] = await Promise.all([
-    db.collection(PACKAGES_COLLECTION).countDocuments({ managerId }),
-    db.collection(PACKAGES_COLLECTION).countDocuments({ managerId, isActive: { $ne: false } }),
+    db.collection(PACKAGES_COLLECTION).countDocuments({ managerId: managerIdFilter }),
+    db.collection(PACKAGES_COLLECTION).countDocuments({ managerId: managerIdFilter, isActive: { $ne: false } }),
   ]);
 
   // Enrich popular packages with package image & price
   const rawPopular = (bookingFacet?.popularPackages ?? []) as Array<{
-    _id: string;
+    _id: string | ObjectId;
     packageTitle?: string;
     bookingsCount: number;
     totalRevenue: number;
@@ -200,8 +205,8 @@ export async function getManagerDashboardSummary(
 
   const packageObjectIds = rawPopular
     .map((p) => p._id)
-    .filter((id) => typeof id === "string" && ObjectId.isValid(id))
-    .map((id) => new ObjectId(id));
+    .filter((id): id is ObjectId | string => id instanceof ObjectId || (typeof id === "string" && ObjectId.isValid(id)))
+    .map((id) => (id instanceof ObjectId ? id : new ObjectId(id)));
 
   const packageDocs =
     packageObjectIds.length > 0
@@ -215,7 +220,7 @@ export async function getManagerDashboardSummary(
   const packageMap = new Map(packageDocs.map((doc) => [doc._id.toString(), doc]));
 
   const popularPackages = rawPopular.map((item) => {
-    const pkg = packageMap.get(item._id);
+    const pkg = packageMap.get(String(item._id));
     const images = Array.isArray(pkg?.images) ? (pkg.images as string[]) : [];
     const imageUrl =
       typeof pkg?.imageUrl === "string"
@@ -224,7 +229,7 @@ export async function getManagerDashboardSummary(
           ? images[0]
           : null;
     return {
-      packageId: item._id,
+      packageId: String(item._id),
       title:
         typeof pkg?.title === "string"
           ? pkg.title
@@ -266,8 +271,18 @@ export async function getManagerDashboardSummary(
     const customer = customerMap.get(cid);
     return {
       id: b._id instanceof ObjectId ? b._id.toString() : String(b._id ?? ""),
-      packageId: typeof b.packageId === "string" ? b.packageId : "",
-      packageTitle: typeof b.packageTitle === "string" ? b.packageTitle : "",
+      packageId:
+        b.packageId instanceof ObjectId
+          ? b.packageId.toString()
+          : typeof b.packageId === "string"
+            ? b.packageId
+            : "",
+      packageTitle:
+        typeof (b.packageSnapshot as { name?: unknown } | undefined)?.name === "string"
+          ? (b.packageSnapshot as { name: string }).name
+          : typeof b.packageTitle === "string"
+            ? b.packageTitle
+            : "",
       customerId: cid,
       customerName:
         typeof customer?.name === "string" && customer.name
@@ -288,8 +303,8 @@ export async function getManagerDashboardSummary(
             ? b.eventDate
             : "",
       guestCount: typeof b.guestCount === "number" ? b.guestCount : 0,
-      totalPrice: typeof b.totalPrice === "number" ? b.totalPrice : 0,
-      status: typeof b.status === "string" ? b.status : "Pending",
+      totalPrice: typeof b.totalAmount === "number" ? b.totalAmount : 0,
+      status: typeof b.bookingStatus === "string" ? b.bookingStatus : "Pending",
       paymentStatus: typeof b.paymentStatus === "string" ? b.paymentStatus : "Unpaid",
       createdAt:
         b.createdAt instanceof Date

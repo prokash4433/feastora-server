@@ -30,182 +30,182 @@ function paramId(req: Request): string {
 export async function getStatsHandler(req: Request, res: Response) {
   const range = dateRangeSchema.parse(req.query.range);
   const data = await adminService.getDashboardStats(range);
-  sendSuccess(res, { message: "Admin dashboard stats", data });
+  sendSuccess(res, data, "Admin dashboard stats");
 }
 
 export async function getRevenueHandler(req: Request, res: Response) {
   const range = dateRangeSchema.parse(req.query.range);
   const data = await adminService.getRevenueAnalytics(range);
-  sendSuccess(res, { message: "Revenue analytics", data });
+  sendSuccess(res, data, "Revenue analytics");
 }
 
 export async function getBookingsAnalyticsHandler(req: Request, res: Response) {
   const range = dateRangeSchema.parse(req.query.range);
   const data = await adminService.getBookingAnalytics(range);
-  sendSuccess(res, { message: "Booking analytics", data });
+  sendSuccess(res, data, "Booking analytics");
 }
 
 export async function getUserGrowthHandler(req: Request, res: Response) {
   const range = dateRangeSchema.parse(req.query.range);
   const data = await adminService.getUserGrowthAnalytics(range);
-  sendSuccess(res, { message: "User growth analytics", data });
+  sendSuccess(res, data, "User growth analytics");
 }
 
 export async function getActivitiesHandler(_req: Request, res: Response) {
   const data = await adminService.getRecentActivities();
-  sendSuccess(res, { message: "Recent platform activities", data });
+  sendSuccess(res, data, "Recent platform activities");
 }
 
 // Managers
 export async function listManagersHandler(req: Request, res: Response) {
   const query = managersQuerySchema.parse(req.query);
   const data = await adminService.listManagers(query);
-  sendSuccess(res, { message: "Managers list", data });
+  sendSuccess(res, data, "Managers list");
 }
 
 export async function createManagerHandler(req: Request, res: Response) {
   const body = createManagerSchema.parse(req.body);
   const data = await adminService.createManager(body);
-  sendSuccess(res, { statusCode: 201, message: "Manager created", data });
+  sendSuccess(res, data, "Manager created", 201);
 }
 
 export async function getManagerHandler(req: Request, res: Response) {
   const data = await adminService.getManagerDetail(paramId(req));
-  sendSuccess(res, { message: "Manager details", data });
+  sendSuccess(res, data, "Manager details");
 }
 
 export async function updateManagerHandler(req: Request, res: Response) {
   const body = updateUserSchema.parse(req.body);
   const data = await adminService.updateManager(paramId(req), body);
-  sendSuccess(res, { message: "Manager updated", data });
+  sendSuccess(res, data, "Manager updated");
 }
 
 export async function updateManagerStatusHandler(req: Request, res: Response) {
   const body = updateStatusSchema.parse(req.body);
   const data = await adminService.updateManagerStatus(paramId(req), body.status);
-  sendSuccess(res, { message: "Manager status updated", data });
+  sendSuccess(res, data, "Manager status updated");
 }
 
 export async function deleteManagerHandler(req: Request, res: Response) {
   const data = await adminService.deleteManager(paramId(req));
-  sendSuccess(res, { message: "Manager deleted", data });
+  sendSuccess(res, data, "Manager deleted");
 }
 
 // Customers
 export async function listCustomersHandler(req: Request, res: Response) {
   const query = customersQuerySchema.parse(req.query);
   const data = await adminService.listCustomers(query);
-  sendSuccess(res, { message: "Customers list", data });
+  sendSuccess(res, data, "Customers list");
 }
 
 export async function getCustomerHandler(req: Request, res: Response) {
   const data = await adminService.getCustomerDetail(paramId(req));
-  sendSuccess(res, { message: "Customer details", data });
+  sendSuccess(res, data, "Customer details");
 }
 
 export async function updateCustomerHandler(req: Request, res: Response) {
   const body = updateUserSchema.parse(req.body);
   const data = await adminService.updateCustomer(paramId(req), body);
-  sendSuccess(res, { message: "Customer updated", data });
+  sendSuccess(res, data, "Customer updated");
 }
 
 export async function changeCustomerRoleHandler(req: Request, res: Response) {
   const body = updateRoleSchema.parse(req.body);
   const data = await adminService.changeCustomerRole(paramId(req), body.role, req.user!.id);
-  sendSuccess(res, { message: "User role updated", data });
+  sendSuccess(res, data, "User role updated");
 }
 
 export async function updateCustomerStatusHandler(req: Request, res: Response) {
   const body = updateStatusSchema.parse(req.body);
   const data = await adminService.updateCustomerStatus(paramId(req), body.status, req.user!.id);
-  sendSuccess(res, { message: "User status updated", data });
+  sendSuccess(res, data, "User status updated");
 }
 
 export async function deleteCustomerHandler(req: Request, res: Response) {
   const data = await adminService.deleteCustomer(paramId(req), req.user!.id);
-  sendSuccess(res, { message: "User deleted", data });
+  sendSuccess(res, data, "User deleted");
 }
 
 // Packages
 export async function listPackagesHandler(req: Request, res: Response) {
   const query = packagesQuerySchema.parse(req.query);
   const data = await adminService.listPackages(query);
-  sendSuccess(res, { message: "Packages list", data });
+  sendSuccess(res, data, "Packages list");
 }
 
 export async function getPackageHandler(req: Request, res: Response) {
   const data = await adminService.getPackageDetail(paramId(req));
-  sendSuccess(res, { message: "Package details", data });
+  sendSuccess(res, data, "Package details");
 }
 
 export async function updatePackageHandler(req: Request, res: Response) {
   const body = updatePackageAdminSchema.parse(req.body);
   const data = await adminService.updatePackage(paramId(req), body);
-  sendSuccess(res, { message: "Package updated", data });
+  sendSuccess(res, data, "Package updated");
 }
 
 export async function updatePackageVisibilityHandler(req: Request, res: Response) {
   const body = updatePackageVisibilitySchema.parse(req.body);
   const data = await adminService.updatePackage(paramId(req), body);
-  sendSuccess(res, { message: "Package visibility updated", data });
+  sendSuccess(res, data, "Package visibility updated");
 }
 
 export async function deletePackageHandler(req: Request, res: Response) {
   const data = await adminService.deletePackage(paramId(req));
-  sendSuccess(res, { message: "Package deleted", data });
+  sendSuccess(res, data, "Package deleted");
 }
 
 // Categories
 export async function listCategoriesHandler(req: Request, res: Response) {
   const query = paginationQuerySchema.parse(req.query);
   const data = await adminService.listCategories(query);
-  sendSuccess(res, { message: "Categories list", data });
+  sendSuccess(res, data, "Categories list");
 }
 
 export async function createCategoryHandler(req: Request, res: Response) {
   const body = createCategorySchema.parse(req.body);
   const data = await adminService.createCategory(body);
-  sendSuccess(res, { statusCode: 201, message: "Category created", data });
+  sendSuccess(res, data, "Category created", 201);
 }
 
 export async function getCategoryHandler(req: Request, res: Response) {
   const data = await adminService.getCategoryDetail(paramId(req));
-  sendSuccess(res, { message: "Category details", data });
+  sendSuccess(res, data, "Category details");
 }
 
 export async function updateCategoryHandler(req: Request, res: Response) {
   const body = updateCategorySchema.parse(req.body);
   const data = await adminService.updateCategory(paramId(req), body);
-  sendSuccess(res, { message: "Category updated", data });
+  sendSuccess(res, data, "Category updated");
 }
 
 export async function updateCategoryStatusHandler(req: Request, res: Response) {
   const body = updateCategoryStatusSchema.parse(req.body);
   const data = await adminService.updateCategory(paramId(req), { isActive: body.isActive });
-  sendSuccess(res, { message: "Category status updated", data });
+  sendSuccess(res, data, "Category status updated");
 }
 
 export async function deleteCategoryHandler(req: Request, res: Response) {
   const data = await adminService.deleteCategory(paramId(req));
-  sendSuccess(res, { message: "Category deleted", data });
+  sendSuccess(res, data, "Category deleted");
 }
 
 // Bookings
 export async function listBookingsHandler(req: Request, res: Response) {
   const query = bookingsQuerySchema.parse(req.query);
   const data = await adminService.listBookings(query);
-  sendSuccess(res, { message: "Bookings list", data });
+  sendSuccess(res, data, "Bookings list");
 }
 
 export async function listReportedBookingsHandler(req: Request, res: Response) {
   const query = bookingsQuerySchema.parse({ ...req.query, reportedOnly: true });
   const data = await adminService.listBookings(query);
-  sendSuccess(res, { message: "Reported bookings list", data });
+  sendSuccess(res, data, "Reported bookings list");
 }
 
 export async function getBookingHandler(req: Request, res: Response) {
   const data = await adminService.getBookingDetail(paramId(req));
-  sendSuccess(res, { message: "Booking details", data });
+  sendSuccess(res, data, "Booking details");
 }
 
 export async function updateBookingStatusHandler(req: Request, res: Response) {
@@ -215,22 +215,22 @@ export async function updateBookingStatusHandler(req: Request, res: Response) {
     body.bookingStatus,
     body.adminNotes,
   );
-  sendSuccess(res, { message: "Booking status updated", data });
+  sendSuccess(res, data, "Booking status updated");
 }
 
 // Transactions
 export async function listTransactionsHandler(req: Request, res: Response) {
   const query = transactionsQuerySchema.parse(req.query);
   const data = await adminService.listTransactions(query);
-  sendSuccess(res, { message: "Transactions list", data });
+  sendSuccess(res, data, "Transactions list");
 }
 
 export async function getTransactionHandler(req: Request, res: Response) {
   const data = await adminService.getTransactionDetail(paramId(req));
-  sendSuccess(res, { message: "Transaction details", data });
+  sendSuccess(res, data, "Transaction details");
 }
 
 export async function getTransactionsSummaryHandler(_req: Request, res: Response) {
   const data = await adminService.getTransactionsSummary();
-  sendSuccess(res, { message: "Transactions summary", data });
+  sendSuccess(res, data, "Transactions summary");
 }

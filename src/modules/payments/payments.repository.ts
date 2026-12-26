@@ -105,7 +105,11 @@ export async function findManagerPaymentsAndSummary(
   managerId: string,
   filters: ManagerPaymentsQuery,
 ) {
-  const query: Record<string, unknown> = { managerId };
+  // Bookings store `managerId` as an ObjectId; matching the raw string
+  // returns zero documents. Hedge both forms so either style matches.
+  const managerOid = ObjectId.isValid(managerId) ? new ObjectId(managerId) : null;
+  const managerIdFilter = managerOid ? { $in: [managerOid, managerId] } : managerId;
+  const query: Record<string, unknown> = { managerId: managerIdFilter };
   if (filters.status) query.status = filters.status;
   if (filters.q) {
     query.$or = [
@@ -130,15 +134,15 @@ export async function findManagerPaymentsAndSummary(
       .aggregate([
         {
           $match: {
-            managerId,
+            managerId: managerIdFilter,
             paymentStatus: "Paid",
-            status: { $nin: ["Rejected", "Cancelled"] },
+            bookingStatus: { $nin: ["Rejected", "Cancelled"] },
           },
         },
         {
           $group: {
             _id: null,
-            totalRevenue: { $sum: { $ifNull: ["$totalPrice", 0] } },
+            totalRevenue: { $sum: { $ifNull: ["$totalAmount", 0] } },
             paidCount: { $sum: 1 },
           },
         },
@@ -147,9 +151,9 @@ export async function findManagerPaymentsAndSummary(
     db
       .collection(BOOKINGS_COLLECTION)
       .find({
-        managerId,
+        managerId: managerIdFilter,
         paymentStatus: { $ne: "Paid" },
-        status: { $in: ["Confirmed", "Preparation", "In Progress", "Completed"] },
+        bookingStatus: { $in: ["Confirmed", "Preparation", "In Progress", "Completed"] },
       })
       .sort({ eventDate: 1 })
       .toArray(),
@@ -208,7 +212,12 @@ export async function findManagerPaymentsAndSummary(
     const user = userMap.get(cid);
     return {
       bookingId: b._id.toString(),
-      packageTitle: typeof b.packageTitle === "string" ? b.packageTitle : "",
+      packageTitle:
+        typeof (b.packageSnapshot as { name?: unknown } | undefined)?.name === "string"
+          ? (b.packageSnapshot as { name: string }).name
+          : typeof b.packageTitle === "string"
+            ? b.packageTitle
+            : "",
       customerId: cid,
       customerName:
         typeof user?.name === "string" && user.name
@@ -223,8 +232,8 @@ export async function findManagerPaymentsAndSummary(
             ? b.customerEmail
             : "",
       eventDate: typeof b.eventDate === "string" ? b.eventDate : "",
-      amount: typeof b.totalPrice === "number" ? b.totalPrice : 0,
-      bookingStatus: typeof b.status === "string" ? b.status : "Confirmed",
+      amount: typeof b.totalAmount === "number" ? b.totalAmount : 0,
+      bookingStatus: typeof b.bookingStatus === "string" ? b.bookingStatus : "Confirmed",
       paymentStatus: typeof b.paymentStatus === "string" ? b.paymentStatus : "Unpaid",
     };
   });

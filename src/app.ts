@@ -35,6 +35,21 @@ export function createApp(): Express {
 
   app.set("trust proxy", 1);
 
+  // Access log (deployment-plan §10): method, path, status, duration, and the
+  // headers needed to diagnose browser-side failures (origin/referer/cookie
+  // size). Never logs Authorization or bodies — tokens stay out of the log.
+  app.use((req, res, next) => {
+    const started = Date.now();
+    res.on("finish", () => {
+      console.log(
+        `[http] ${req.method} ${req.originalUrl} -> ${res.statusCode} ${Date.now() - started}ms` +
+          ` origin=${req.headers.origin ?? "-"} referer=${req.headers.referer ?? "-"}` +
+          ` cookieBytes=${(req.headers.cookie ?? "").length}`,
+      );
+    });
+    next();
+  });
+
   // Cross-cutting security & parsing
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
   app.use(cors(corsOptions));
