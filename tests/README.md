@@ -19,7 +19,7 @@ Stripe credentials; both clean up after themselves:
 
 | Script                         | What it proves                                                                                                                  | Run                                                              |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `payments-flow-probe.ts`       | Service layer against real MongoDB: ownership 403, `BOOKING_NOT_COMPLETED`, `ALREADY_PAID`, server-computed amount (`pricePerPerson × guestCount`, minor units), 503 `PAYMENTS_NOT_CONFIGURED`, `SESSION_BOOKING_MISMATCH` | `npx tsx scripts/payments-flow-probe.ts`                         |
+| `payments-flow-probe.ts`       | Service layer against real MongoDB: ownership 403, `BOOKING_NOT_CONFIRMED` (payable from `Confirmed`), `ALREADY_PAID`, server-computed amount (`pricePerPerson × guestCount`, minor units), 503 `PAYMENTS_NOT_CONFIGURED`, `SESSION_BOOKING_MISMATCH` | `npx tsx scripts/payments-flow-probe.ts`                         |
 | `webhook-probe.ps1`            | Boots the API on a spare port with a known `STRIPE_WEBHOOK_SECRET` and posts real HMAC-signed bodies: valid → 200, wrong key → 400 `INVALID_SIGNATURE`, tampered body → 400, missing header → 400, unauthenticated checkout → 401 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\webhook-probe.ps1` |
 
 Still requiring Stripe test keys (see the delivery report): an actual card

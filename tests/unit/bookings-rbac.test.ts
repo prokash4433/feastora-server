@@ -192,10 +192,15 @@ describe("server-side booking status validation", () => {
 });
 
 describe("Awaiting Payment derivation (FR-085)", () => {
-  it("flags a delivered booking that was never paid", async () => {
+  it("flags an accepted booking that was never paid", async () => {
     const { isAwaitingPayment } = await import(
       "../../src/modules/admin/admin.repository.js"
     );
+    // Payment unlocks when the manager accepts — so every payable state
+    // (Confirmed … Completed) is "awaiting payment" until it is Paid.
+    assert.equal(isAwaitingPayment("Confirmed", "Unpaid"), true);
+    assert.equal(isAwaitingPayment("Preparation", "Unpaid"), true);
+    assert.equal(isAwaitingPayment("In Progress", "Unpaid"), true);
     assert.equal(isAwaitingPayment("Completed", "Unpaid"), true);
     assert.equal(isAwaitingPayment("Completed", "Pending"), true);
     assert.equal(isAwaitingPayment("Completed", "Failed"), true);
@@ -207,9 +212,10 @@ describe("Awaiting Payment derivation (FR-085)", () => {
       "../../src/modules/admin/admin.repository.js"
     );
     assert.equal(isAwaitingPayment("Completed", "Paid"), false);
+    assert.equal(isAwaitingPayment("Confirmed", "Paid"), false);
     assert.equal(isAwaitingPayment("Pending", "Unpaid"), false);
-    assert.equal(isAwaitingPayment("Confirmed", "Unpaid"), false);
-    assert.equal(isAwaitingPayment("In Progress", "Unpaid"), false);
     assert.equal(isAwaitingPayment("Cancelled", "Unpaid"), false);
+    assert.equal(isAwaitingPayment("Rejected", "Unpaid"), false);
+    assert.equal(isAwaitingPayment(undefined, "Unpaid"), false);
   });
 });

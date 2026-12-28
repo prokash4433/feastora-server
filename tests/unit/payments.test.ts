@@ -15,6 +15,7 @@ import { describe, it, before } from "node:test";
 
 import { AppError } from "../../src/utils/app-error.js";
 import type * as RateLimitModule from "../../src/middlewares/rate-limit.js";
+import type * as PaymentConfig from "../../src/config/payment.js";
 import type * as StripeModule from "../../src/modules/payments/stripe.service.js";
 import type * as ValidationModule from "../../src/modules/payments/payments.validation.js";
 
@@ -317,5 +318,26 @@ describe("hosted checkout line description", () => {
     });
     assert.ok(line.length <= 500, `length=${line.length}`);
     assert.doesNotMatch(line, /[<>]/, "no HTML markup");
+  });
+});
+
+describe("payable booking statuses (pay once the manager accepts)", () => {
+  let isPayableBookingStatus: typeof PaymentConfig.isPayableBookingStatus;
+
+  before(async () => {
+    const paymentConfig = await import("../../src/config/payment.js");
+    isPayableBookingStatus = paymentConfig.isPayableBookingStatus;
+  });
+
+  it("opens checkout from the manager's confirmation onwards", () => {
+    for (const status of ["Confirmed", "Preparation", "In Progress", "Completed"]) {
+      assert.equal(isPayableBookingStatus(status), true, status);
+    }
+  });
+
+  it("keeps unaccepted and dead bookings locked", () => {
+    for (const status of ["Pending", "Rejected", "Cancelled", "Paid", "", null, undefined]) {
+      assert.equal(isPayableBookingStatus(status), false, String(status));
+    }
   });
 });

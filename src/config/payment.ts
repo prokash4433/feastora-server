@@ -21,6 +21,29 @@ export const PAYMENT_PROVIDER = "stripe";
 
 export type PaymentProvider = typeof PAYMENT_PROVIDER;
 
+/**
+ * Booking states in which the invoice may be paid.
+ *
+ * Payment unlocks the moment the catering manager **accepts** the booking
+ * (`Confirmed`) and stays open through the event workflow until the booking
+ * is settled. `Pending` (not yet accepted) and `Rejected`/`Cancelled` are
+ * deliberately absent — nothing can be charged for them.
+ *
+ * This is the single source of truth: the checkout gate, the payment-state
+ * endpoint and the manager/admin "awaiting payment" views all derive from it.
+ */
+export const PAYABLE_BOOKING_STATUSES = [
+  "Confirmed",
+  "Preparation",
+  "In Progress",
+  "Completed",
+] as const;
+
+/** True when a booking in this state may enter Stripe Checkout. */
+export function isPayableBookingStatus(status: unknown): boolean {
+  return (PAYABLE_BOOKING_STATUSES as readonly unknown[]).includes(status);
+}
+
 /** Currencies Stripe accepts for one-time Checkout payments (ISO-4217). */
 const SUPPORTED_CURRENCIES = new Set([
   "AED",

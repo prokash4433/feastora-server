@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { env } from "../../config/env.js";
 import {
   assertChargeable,
+  isPayableBookingStatus,
   normalizeCurrency,
   toMinorUnits,
 } from "../../config/payment.js";
@@ -70,15 +71,16 @@ function buildRedirectUrls(bookingId: string): { successUrl: string; cancelUrl: 
 }
 
 /**
- * Start (or resume) the single Stripe transaction for a completed booking.
+ * Start (or resume) the single Stripe transaction for an accepted booking.
  *
  * Trust boundary: the client sends ONLY `bookingId`. Price per person,
  * guest count, currency and the total are read from MongoDB here and the
  * amount charged is derived from them — a manipulated browser request can
  * change nothing (FR-086).
  *
- * Eligibility (Pay After Service Completion):
- *   booking must be owned by the caller, `Completed`, and not yet `Paid`.
+ * Eligibility (pay once the manager accepts the booking):
+ *   booking must be owned by the caller, in a payable state
+ *   (`Confirmed` → `Completed`), and not yet `Paid`.
  */
 export async function initiateCheckout(user: SessionUser, input: CheckoutInput) {
   const booking = await findBookingById(input.bookingId);
@@ -88,10 +90,10 @@ export async function initiateCheckout(user: SessionUser, input: CheckoutInput) 
   if (!ownsResource(user.id, booking.customerId)) {
     throw AppError.forbidden("You can only pay for your own bookings.");
   }
-  if (booking.bookingStatus !== "Completed") {
+  if (!isPayableBookingStatus(booking.bookingStatus)) {
     throw AppError.conflict(
-      "Payment unlocks only after the catering service is marked Completed.",
-      "BOOKING_NOT_COMPLETED",
+      "Payment unlocks once your Catering Manager accepts this booking.",
+      "BOOKING_NOT_CONFIRMED",
     );
   }
   if (booking.paymentStatus === "Paid") {
@@ -178,6 +180,8 @@ export async function initiateCheckout(user: SessionUser, input: CheckoutInput) 
       managerName,
       packageId: booking.packageId,
       packageTitle: booking.packageSnapshot?.name ?? "Catering Package",
+      guestCount: booking.guestCount,
+      pricePerPerson: booking.packageSnapshot?.pricePerPerson ?? 0,
       amount,
       amountMinor,
       currency,
@@ -253,7 +257,7 @@ export async function initiateCheckout(user: SessionUser, input: CheckoutInput) 
 /** Why the Pay button is (or is not) available for this booking. */
 type PaymentBlockedReason =
   | "BOOKING_NOT_FOUND"
-  | "BOOKING_NOT_COMPLETED"
+  | "BOOKING_NOT_CONFIRMED"
   | "BOOKING_NOT_ACTIVE"
   | "ALREADY_PAID"
   | null;
@@ -296,7 +300,8 @@ export async function getBookingPaymentState(
   let reason: PaymentBlockedReason = null;
   if (booking.paymentStatus === "Paid" || paidTransaction) {
     reason = "ALREADY_PAID";
-  } else if (booking.bookingStatus === "Completed") {
+  } else if (isPayableBookingStatus(booking.bookingStatus)) {
+    // Confirmed (manager accepted) through Completed: invoice is due.
     reason = null;
   } else if (
     booking.bookingStatus === "Rejected" ||
@@ -304,7 +309,8 @@ export async function getBookingPaymentState(
   ) {
     reason = "BOOKING_NOT_ACTIVE";
   } else {
-    reason = "BOOKING_NOT_COMPLETED";
+    // Still Pending — the manager has not accepted the booking yet.
+    reason = "BOOKING_NOT_CONFIRMED";
   }
 
   const canPay = reason === null;

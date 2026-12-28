@@ -5,10 +5,11 @@
  *
  * Run:  npx tsx scripts/payments-flow-probe.ts
  *
- * Verifies the parts of Pay-After-Service-Completion that do not need
+ * Verifies the parts of the pay-on-confirmation flow that do not need
  * Stripe credentials:
  *   1. ownership — a different customer cannot touch the booking
- *   2. eligibility — checkout refuses anything but `Completed`
+ *   2. eligibility — checkout refuses anything but an ACCEPTED booking
+ *      (`Confirmed` … `Completed`); `Pending` answers BOOKING_NOT_CONFIRMED
  *   3. duplicate gate — an already-paid booking refuses a second charge
  *   4. server-side amount — the ledger row carries pricePerPerson × guests
  *   5. Stripe unconfigured — the flow reaches the Stripe step and answers
@@ -132,47 +133,55 @@ async function main(): Promise<void> {
       403,
     );
 
-    // 2. Eligibility: Pay After Service Completion -----------------------
+    // 2. Eligibility: pay once the manager accepts the booking -----------
     await expectError(
-      "Pending booking cannot be paid (service not delivered)",
+      "Pending booking cannot be paid (manager has not accepted yet)",
       () => initiateCheckout(owner, { bookingId: id }),
       409,
-      "BOOKING_NOT_COMPLETED",
+      "BOOKING_NOT_CONFIRMED",
     );
 
     let state = await getBookingPaymentState(owner, id);
     check(
       "state endpoint reports canPay=false while Pending",
-      state.canPay === false && state.reason === "BOOKING_NOT_COMPLETED",
+      state.canPay === false && state.reason === "BOOKING_NOT_CONFIRMED",
       `reason=${state.reason}`,
     );
 
+    // 3. Confirmed (manager accepted) → the invoice becomes payable ------
     await db
       .collection(BOOKINGS)
       .updateOne({ _id: bookingId }, { $set: { bookingStatus: "Confirmed" } });
-    await expectError(
-      "Confirmed booking still cannot be paid (payment unlocks at Completed)",
-      () => initiateCheckout(owner, { bookingId: id }),
-      409,
-      "BOOKING_NOT_COMPLETED",
+
+    state = await getBookingPaymentState(owner, id);
+    check(
+      "state endpoint reports canPay=true once the manager confirms",
+      state.canPay === true && state.reason === null,
+      `reason=${String(state.reason)}`,
     );
 
-    // 3. Completed → the flow runs to the Stripe step --------------------
+    // 4. Completed → the flow runs to the Stripe step --------------------
     await db
       .collection(BOOKINGS)
       .updateOne({ _id: bookingId }, { $set: { bookingStatus: "Completed" } });
 
     state = await getBookingPaymentState(owner, id);
     check(
-      "state endpoint reports canPay=true once Completed",
+      "state endpoint still reports canPay=true once Completed",
       state.canPay === true && state.reason === null,
       `reason=${String(state.reason)}`,
     );
 
+    // A configured key would hit the live Stripe API from this script, so
+    // the Stripe step is only exercised when no key is present. Downstream
+    // ledger checks need the attempt row that step writes — they are skipped
+    // (not failed) when the step itself is skipped.
+    let ledgerRowAvailable = false;
     if (process.env.STRIPE_SECRET_KEY) {
       console.log(
         "  SKIP  Stripe-configured branch: STRIPE_SECRET_KEY is set, so the " +
-          "checkout call would hit the live Stripe API — not run by this probe.",
+          "checkout call would hit the live Stripe API — not run by this probe. " +
+          "Ledger-row checks are skipped with it.",
       );
     } else {
       await expectError(
@@ -181,62 +190,77 @@ async function main(): Promise<void> {
         503,
         "PAYMENTS_NOT_CONFIGURED",
       );
+      ledgerRowAvailable = true;
     }
 
-    // The ledger row must exist with the SERVER-computed amount.
-    const attempt = await db
-      .collection(PAYMENTS)
-      .find({ bookingId: id })
-      .sort({ createdAt: -1 })
-      .limit(1)
-      .toArray();
-    const row = attempt[0] as
-      | {
-          amount?: number;
-          amountMinor?: number;
-          currency?: string;
-          status?: string;
-          transactionId?: string;
-          managerName?: string;
-        }
-      | undefined;
-    check("a payment attempt row was written", Boolean(row));
-    check(
-      "ledger amount = pricePerPerson × guestCount (server-side)",
-      row?.amount === TOTAL,
-      `amount=${String(row?.amount)} expected=${TOTAL}`,
-    );
-    check(
-      "ledger amountMinor = integer minor units",
-      row?.amountMinor === TOTAL * 100,
-      `amountMinor=${String(row?.amountMinor)} expected=${TOTAL * 100}`,
-    );
-    check(
-      "currency taken from the booking",
-      row?.currency === "BDT",
-      `currency=${String(row?.currency)}`,
-    );
-    check(
-      "failed Stripe call leaves the attempt Failed (not Pending)",
-      row?.status === "Failed",
-      `status=${String(row?.status)}`,
-    );
-    check(
-      "app-level transaction id generated (FR-083)",
-      typeof row?.transactionId === "string" && row.transactionId.startsWith("TXN-"),
-      `transactionId=${String(row?.transactionId)}`,
-    );
+    if (ledgerRowAvailable) {
+      // The ledger row must exist with the SERVER-computed amount.
+      const attempt = await db
+        .collection(PAYMENTS)
+        .find({ bookingId: id })
+        .sort({ createdAt: -1 })
+        .limit(1)
+        .toArray();
+      const row = attempt[0] as
+        | {
+            amount?: number;
+            amountMinor?: number;
+            currency?: string;
+            status?: string;
+            transactionId?: string;
+            managerName?: string;
+            guestCount?: number;
+            pricePerPerson?: number;
+          }
+        | undefined;
+      check("a payment attempt row was written", Boolean(row));
+      check(
+        "ledger amount = pricePerPerson × guestCount (server-side)",
+        row?.amount === TOTAL,
+        `amount=${String(row?.amount)} expected=${TOTAL}`,
+      );
+      check(
+        "ledger amountMinor = integer minor units",
+        row?.amountMinor === TOTAL * 100,
+        `amountMinor=${String(row?.amountMinor)} expected=${TOTAL * 100}`,
+      );
+      check(
+        "currency taken from the booking",
+        row?.currency === "BDT",
+        `currency=${String(row?.currency)}`,
+      );
+      check(
+        "failed Stripe call leaves the attempt Failed (not Pending)",
+        row?.status === "Failed",
+        `status=${String(row?.status)}`,
+      );
+      check(
+        "app-level transaction id generated (FR-083)",
+        typeof row?.transactionId === "string" && row.transactionId.startsWith("TXN-"),
+        `transactionId=${String(row?.transactionId)}`,
+      );
+      // New fields snapshotted for the receipt: guest count + per-person price.
+      check(
+        "ledger row snapshots guestCount and pricePerPerson",
+        row?.guestCount === GUESTS && row?.pricePerPerson === PRICE_PER_PERSON,
+        `guestCount=${String(row?.guestCount)} pricePerPerson=${String(row?.pricePerPerson)}`,
+      );
+    } else {
+      console.log("  SKIP  ledger-row checks (the Stripe step was not run)");
+    }
 
-    // 4. Duplicate gate: mark Paid as if the webhook had verified it ------
+    // 5. Duplicate gate: mark Paid as if the webhook had verified it ------
     await db
       .collection(BOOKINGS)
       .updateOne({ _id: bookingId }, { $set: { paymentStatus: "Paid" } });
-    await db
-      .collection(PAYMENTS)
-      .updateOne(
-        { bookingId: id, status: "Failed" },
-        { $set: { status: "Paid", paidAt: new Date() } },
-      );
+    if (ledgerRowAvailable) {
+      await db
+        .collection(PAYMENTS)
+        .updateOne(
+          { bookingId: id, status: "Failed" },
+          { $set: { status: "Paid", paidAt: new Date() } },
+        );
+    }
 
     await expectError(
       "already-paid booking refuses a second checkout",
@@ -251,13 +275,17 @@ async function main(): Promise<void> {
       state.canPay === false && state.reason === "ALREADY_PAID",
       `reason=${state.reason}`,
     );
-    check(
-      "state endpoint returns the paid transaction",
-      state.payment?.status === "Paid",
-      `payment=${String(state.payment?.status)}`,
-    );
+    if (ledgerRowAvailable) {
+      check(
+        "state endpoint returns the paid transaction",
+        state.payment?.status === "Paid",
+        `payment=${String(state.payment?.status)}`,
+      );
+    } else {
+      console.log("  SKIP  paid-transaction check (no ledger row was written)");
+    }
 
-    // 5. Unknown booking -------------------------------------------------
+    // 6. Unknown booking -------------------------------------------------
     await expectError(
       "unknown booking id answers 404",
       () => initiateCheckout(owner, { bookingId: new ObjectId().toString() }),
@@ -265,7 +293,7 @@ async function main(): Promise<void> {
       "BOOKING_NOT_FOUND",
     );
 
-    // 6. A session id that belongs to another booking is rejected ---------
+    // 7. A session id that belongs to another booking is rejected ---------
     const foreignSession = "cs_probe_foreign_session";
     await db.collection(PAYMENTS).insertOne({
       transactionId: "TXN-PROBE-FOREIGN",

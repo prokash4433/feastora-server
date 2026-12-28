@@ -1,6 +1,6 @@
 import { ObjectId, type Document, type Filter } from "mongodb";
 import { db } from "../../config/database.js";
-import { fromMinorUnits } from "../../config/payment.js";
+import { fromMinorUnits, PAYABLE_BOOKING_STATUSES } from "../../config/payment.js";
 import type { PaymentStatus } from "../../types/index.js";
 import type { ManagerPaymentsQuery, PaymentHistoryQuery } from "./payments.validation.js";
 
@@ -20,6 +20,10 @@ export interface PaymentRecord {
   managerName: string;
   packageId: string;
   packageTitle: string;
+  /** Guest count booked — snapshotted so the receipt can never drift. */
+  guestCount: number;
+  /** Price per person the booking was created with (major units). */
+  pricePerPerson: number;
   amount: number;
   amountMinor: number;
   currency: string;
@@ -48,6 +52,8 @@ interface PaymentDoc extends Document {
   managerName?: string;
   packageId?: string;
   packageTitle?: string;
+  guestCount?: number;
+  pricePerPerson?: number;
   amount: number;
   amountMinor?: number;
   currency: string;
@@ -74,6 +80,8 @@ export interface NewPaymentAttempt {
   managerName: string;
   packageId: string;
   packageTitle: string;
+  guestCount: number;
+  pricePerPerson: number;
   amount: number;
   amountMinor: number;
   currency: string;
@@ -89,7 +97,15 @@ export function isDuplicateKeyError(error: unknown): boolean {
   );
 }
 
-function toPaymentRecord(doc: PaymentDoc, includeStripeIds = false): PaymentRecord {
+/**
+ * Map a ledger document to its API shape.
+ *
+ * `includeCheckoutUrl` gates ONLY `stripeSessionUrl` (the live hosted-checkout
+ * link — server-side reuse of an in-flight attempt). The provider reference
+ * ids (`cs_…` / `pi_…`) are public identifiers and always travel, so receipts
+ * can show the Stripe reference.
+ */
+function toPaymentRecord(doc: PaymentDoc, includeCheckoutUrl = false): PaymentRecord {
   return {
     id: doc._id.toString(),
     transactionId: doc.transactionId ?? doc._id.toString(),
@@ -101,6 +117,8 @@ function toPaymentRecord(doc: PaymentDoc, includeStripeIds = false): PaymentReco
     managerName: doc.managerName ?? "",
     packageId: doc.packageId ?? "",
     packageTitle: doc.packageTitle ?? "",
+    guestCount: typeof doc.guestCount === "number" ? doc.guestCount : 0,
+    pricePerPerson: typeof doc.pricePerPerson === "number" ? doc.pricePerPerson : 0,
     amount: typeof doc.amount === "number" ? doc.amount : 0,
     amountMinor:
       typeof doc.amountMinor === "number"
@@ -113,13 +131,11 @@ function toPaymentRecord(doc: PaymentDoc, includeStripeIds = false): PaymentReco
     status: doc.status ?? "Pending",
     provider: doc.provider ?? "stripe",
     paymentMethod: doc.paymentMethod ?? "card",
-    ...(includeStripeIds && doc.stripeSessionId
-      ? { stripeSessionId: doc.stripeSessionId }
-      : {}),
-    ...(includeStripeIds && doc.stripeSessionUrl
+    ...(doc.stripeSessionId ? { stripeSessionId: doc.stripeSessionId } : {}),
+    ...(includeCheckoutUrl && doc.stripeSessionUrl
       ? { stripeSessionUrl: doc.stripeSessionUrl }
       : {}),
-    ...(includeStripeIds && doc.stripePaymentIntentId
+    ...(doc.stripePaymentIntentId
       ? { stripePaymentIntentId: doc.stripePaymentIntentId }
       : {}),
     ...(doc.failureReason ? { failureReason: doc.failureReason } : {}),
@@ -155,6 +171,8 @@ export async function insertPaymentAttempt(
     managerName: data.managerName,
     packageId: data.packageId,
     packageTitle: data.packageTitle,
+    guestCount: data.guestCount,
+    pricePerPerson: data.pricePerPerson,
     amount: data.amount,
     amountMinor: data.amountMinor,
     currency: data.currency,
@@ -476,7 +494,7 @@ export interface ManagerPaymentsResult {
     awaitingPaymentCount: number;
     awaitingPaymentAmount: number;
   };
-  /** Completed bookings whose payment is still outstanding (Awaiting Payment). */
+  /** Accepted bookings (Confirmed → Completed) whose invoice is still outstanding. */
   pendingPayments: Array<{
     bookingId: string;
     bookingRef: string;
@@ -555,7 +573,7 @@ export async function findManagerPaymentsAndSummary(
       bookingsCollection
         .find({
           managerId: managerIdFilter,
-          bookingStatus: "Completed",
+          bookingStatus: { $in: [...PAYABLE_BOOKING_STATUSES] },
           paymentStatus: { $ne: "Paid" },
         })
         .sort({ eventDate: 1 })

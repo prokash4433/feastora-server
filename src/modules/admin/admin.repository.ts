@@ -1,5 +1,6 @@
 import { ObjectId, type Document, type Filter } from "mongodb";
 import { db } from "../../config/database.js";
+import { isPayableBookingStatus } from "../../config/payment.js";
 
 const USERS = "user";
 const PACKAGES = "packages";
@@ -1022,15 +1023,17 @@ function paymentStatusFilter(value: string): string | { $in: string[] } {
 }
 
 /**
- * FR-085 — "Awaiting Payment": the service was delivered (Completed) but no
- * verified payment has flipped the booking to Paid. Derived, never stored,
- * so a stale flag can never disagree with the two source fields.
+ * FR-085 — "Awaiting Payment": the booking was accepted by the manager
+ * (and may already be delivered) but no verified payment has flipped it to
+ * Paid. Derived, never stored, so a stale flag can never disagree with the
+ * two source fields. The payable states come from the same shared rule the
+ * Stripe checkout gate uses (`PAYABLE_BOOKING_STATUSES`).
  */
 export function isAwaitingPayment(
   bookingStatus: unknown,
   paymentStatus: unknown,
 ): boolean {
-  return bookingStatus === "Completed" && paymentStatus !== "Paid";
+  return isPayableBookingStatus(bookingStatus) && paymentStatus !== "Paid";
 }
 
 export async function getBookingByIdAdmin(id: string) {
