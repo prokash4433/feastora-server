@@ -118,12 +118,16 @@ export const updateBookingStatusSchema = z.object({
   // "Preparation" exists in the database (set by the booking flow) and in
   // the analytics aggregation — the enum must allow it or an admin can never
   // move a booking back to that state (and revert paths fail with 400).
+  // "Rejected" is part of `BookingStatus` (src/types/index.ts) for the same
+  // reason: a manager may have rejected the request, and the admin status
+  // console plus the investigation-note save must still be able to write it.
   bookingStatus: z.enum([
     "Pending",
     "Confirmed",
     "Preparation",
     "In Progress",
     "Completed",
+    "Rejected",
     "Cancelled",
     "Flagged",
   ]),

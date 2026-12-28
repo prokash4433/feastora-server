@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { requireAuth } from "../../middlewares/authenticate.js";
-import { requireRole } from "../../middlewares/authorize.js";
+import { requirePermission, requireRole } from "../../middlewares/authorize.js";
 import * as ctrl from "./admin.controller.js";
 
 export const adminRouter: Router = Router();
@@ -46,11 +46,18 @@ adminRouter.patch("/admin/categories/:id", ctrl.updateCategoryHandler);
 adminRouter.patch("/admin/categories/:id/status", ctrl.updateCategoryStatusHandler);
 adminRouter.delete("/admin/categories/:id", ctrl.deleteCategoryHandler);
 
-// Bookings
+// Bookings — platform-wide (FR-075). The router-level gate below already
+// refuses customers and managers; the capability gate on the mutating route
+// is the deny-by-default RBAC layer (auth/rbac.ts) that stops a future
+// route reshuffle from handing booking writes to the wrong role.
 adminRouter.get("/admin/bookings/reported", ctrl.listReportedBookingsHandler);
 adminRouter.get("/admin/bookings", ctrl.listBookingsHandler);
 adminRouter.get("/admin/bookings/:id", ctrl.getBookingHandler);
-adminRouter.patch("/admin/bookings/:id/status", ctrl.updateBookingStatusHandler);
+adminRouter.patch(
+  "/admin/bookings/:id/status",
+  requirePermission("booking:manage:all"),
+  ctrl.updateBookingStatusHandler,
+);
 
 // Transactions
 adminRouter.get("/admin/transactions/summary", ctrl.getTransactionsSummaryHandler);

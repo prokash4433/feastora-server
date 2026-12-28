@@ -44,6 +44,7 @@ export type Permission =
   | "category:manage"
   | "package:manage:all"
   | "booking:read:all"
+  | "booking:manage:all"
   | "transaction:read:all";
 
 const CUSTOMER_PERMISSIONS: readonly Permission[] = [
@@ -83,6 +84,7 @@ const ADMIN_PERMISSIONS: readonly Permission[] = [
   "category:manage",
   "package:manage:all",
   "booking:read:all",
+  "booking:manage:all",
   "transaction:read:all",
 ];
 

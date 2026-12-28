@@ -124,9 +124,11 @@ async function start(): Promise<void> {
   // shows a bare "Failed to fetch". Log them and answer with a real status so
   // the failure is visible on both sides.
   server.on("clientError", (error: Error, socket) => {
-    console.warn(
-      `[http] clientError from ${socket.remoteAddress ?? "?"}: ${error.message}`,
-    );
+    const remote =
+      "remoteAddress" in socket && typeof socket.remoteAddress === "string"
+        ? socket.remoteAddress
+        : "?";
+    console.warn(`[http] clientError from ${remote}: ${error.message}`);
     if (socket.writable) {
       const status = /header/i.test(error.message) ? "431" : "400";
       const text = status === "431" ? "Request Header Fields Too Large" : "Bad Request";

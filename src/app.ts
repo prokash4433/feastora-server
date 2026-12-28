@@ -53,7 +53,11 @@ export function createApp(): Express {
   // Cross-cutting security & parsing
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
   app.use(cors(corsOptions));
-  app.use("/api/v1/payments/webhook", express.raw({ type: "application/json" }));
+  // Stripe webhook: capture the RAW bytes for HMAC signature verification
+  // (FR-084). This MUST run before `express.json` and must match any content
+  // type — re-serialising the body would change the bytes and every signature
+  // check would fail.
+  app.use("/api/v1/payments/webhook", express.raw({ type: "*/*" }));
   app.use(express.json({ limit: "10mb" }));
   app.use(express.urlencoded({ extended: true, limit: "10mb" }));
   app.use("/uploads", express.static(path.resolve(process.cwd(), "uploads")));

@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { AppError } from "../../utils/app-error.js";
 import { sendSuccess } from "../../utils/api-response.js";
 import * as adminService from "./admin.service.js";
 import {
@@ -209,6 +210,18 @@ export async function getBookingHandler(req: Request, res: Response) {
 }
 
 export async function updateBookingStatusHandler(req: Request, res: Response) {
+  // FR-067 / FR-084: nobody — admin included — may set a payment status by
+  // hand. Only the signed Stripe webhook (and the API retrieval fallback)
+  // ever writes `paymentStatus`, so an explicit request for it is refused
+  // outright instead of being silently dropped by the schema.
+  const raw = req.body as Record<string, unknown> | undefined;
+  if (raw && typeof raw === "object" && "paymentStatus" in raw) {
+    throw new AppError(
+      400,
+      "Payment status can only change after server-side payment verification.",
+      "PAYMENT_STATUS_IMMUTABLE",
+    );
+  }
   const body = updateBookingStatusSchema.parse(req.body);
   const data = await adminService.updateBookingStatus(
     paramId(req),

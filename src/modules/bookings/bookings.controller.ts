@@ -77,7 +77,11 @@ export const decisionHandler: RequestHandler = asyncHandler(async (req, res) => 
   const existing = await findBookingById(id);
   if (!existing) throw AppError.notFound("Booking not found.", "BOOKING_NOT_FOUND");
 
-  if (req.user.role !== "admin" && !ownsResource(req.user.id, existing.managerId)) {
+  // Ownership is mandatory: the route is gated by the manager-only
+  // `booking:respond` capability, and this second check guarantees no
+  // manager can accept/reject a booking belonging to somebody else's
+  // packages (FR-064, user-roles-and-permissions.md §4).
+  if (!ownsResource(req.user.id, existing.managerId)) {
     throw AppError.forbidden("You do not own this booking.");
   }
 
@@ -104,7 +108,10 @@ export const eventStatusHandler: RequestHandler = asyncHandler(async (req, res) 
   const existing = await findBookingById(id);
   if (!existing) throw AppError.notFound("Booking not found.", "BOOKING_NOT_FOUND");
 
-  if (req.user.role !== "admin" && !ownsResource(req.user.id, existing.managerId)) {
+  // Same ownership rule as the decision handler (FR-066): only the owning
+  // manager advances the Confirmed → Preparation → In Progress → Completed
+  // workflow of their own bookings.
+  if (!ownsResource(req.user.id, existing.managerId)) {
     throw AppError.forbidden("You do not own this booking.");
   }
 

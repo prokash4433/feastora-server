@@ -1,5 +1,6 @@
 import { ObjectId, type Document } from "mongodb";
 import { db } from "../../config/database.js";
+import type { BookingPaymentStatus, BookingStatus } from "../../types/index.js";
 
 const BOOKINGS_COLLECTION = "bookings";
 
@@ -49,8 +50,10 @@ export interface BookingRecord {
   specialInstructions?: string;
   totalAmount: number;
   currency: string;
-  bookingStatus: "Pending";
-  paymentStatus: "Unpaid";
+  bookingStatus: BookingStatus;
+  paymentStatus: BookingPaymentStatus;
+  /** Set when a manager rejects the request (FR-064). */
+  rejectionReason?: string;
   createdAt: string;
 }
 
@@ -82,6 +85,9 @@ function toBookingRecord(doc: BookingDoc): BookingRecord {
     currency: doc.currency,
     bookingStatus: doc.bookingStatus,
     paymentStatus: doc.paymentStatus,
+    ...(typeof doc.rejectionReason === "string" && doc.rejectionReason
+      ? { rejectionReason: doc.rejectionReason }
+      : {}),
     createdAt: doc.createdAt.toISOString(),
   };
 }
@@ -184,9 +190,15 @@ function docToRecord(doc: Document): BookingRecord {
             pricePerPerson: typeof doc.pricePerGuest === "number" ? doc.pricePerGuest : 0,
             currency: "usd",
             minGuestCount: 10,
-            servingStyle: typeof doc.servingStyle === "string" ? doc.servingStyle : "Buffet",
+            servingStyle:
+              typeof doc.servingStyle === "string" ? doc.servingStyle : "Buffet",
           },
-    managerId: doc.managerId instanceof ObjectId ? doc.managerId.toString() : typeof doc.managerId === "string" ? doc.managerId : "",
+    managerId:
+      doc.managerId instanceof ObjectId
+        ? doc.managerId.toString()
+        : typeof doc.managerId === "string"
+          ? doc.managerId
+          : "",
     customerId: typeof doc.customerId === "string" ? doc.customerId : "",
     customerName: typeof doc.customerName === "string" ? doc.customerName : "",
     customerEmail: typeof doc.customerEmail === "string" ? doc.customerEmail : "",
@@ -211,6 +223,9 @@ function docToRecord(doc: Document): BookingRecord {
     paymentStatus: (typeof doc.paymentStatus === "string"
       ? doc.paymentStatus
       : "Unpaid") as "Unpaid",
+    ...(typeof doc.rejectionReason === "string" && doc.rejectionReason
+      ? { rejectionReason: doc.rejectionReason }
+      : {}),
     createdAt:
       doc.createdAt instanceof Date
         ? doc.createdAt.toISOString()
@@ -261,6 +276,9 @@ export async function findBookingById(id: string): Promise<BookingRecord | null>
     currency: d.currency,
     bookingStatus: d.bookingStatus,
     paymentStatus: d.paymentStatus,
+    ...(typeof d.rejectionReason === "string" && d.rejectionReason
+      ? { rejectionReason: d.rejectionReason }
+      : {}),
     createdAt: d.createdAt.toISOString(),
   };
 }
@@ -296,10 +314,12 @@ export async function updateBookingStatus(
     currency: d.currency,
     bookingStatus: d.bookingStatus,
     paymentStatus: d.paymentStatus,
+    ...(typeof d.rejectionReason === "string" && d.rejectionReason
+      ? { rejectionReason: d.rejectionReason }
+      : {}),
     createdAt: d.createdAt.toISOString(),
   };
 }
-
 
 export interface EnrichedManagerBooking extends BookingRecord {
   customerPhone?: string;
@@ -416,11 +436,7 @@ export async function updateBookingDecision(
 
   const updated = await db
     .collection("bookings")
-    .findOneAndUpdate(
-      { _id: new ObjectId(id) },
-      { $set },
-      { returnDocument: "after" },
-    );
+    .findOneAndUpdate({ _id: new ObjectId(id) }, { $set }, { returnDocument: "after" });
   if (!updated) return null;
   return findBookingById(id);
 }

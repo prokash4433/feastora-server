@@ -10,8 +10,9 @@ dotenv.config();
  *
  * Note: the Better Auth *secret* is intentionally absent — Express verifies
  * asymmetric JWTs against the client's JWKS endpoint, so only the client
- * origin is needed here (CH-2, AD-007). Other secrets (Stripe, Gemini, ...)
- * are added as they are introduced in later stages; see `.env.example`.
+ * origin is needed here (CH-2, AD-007). Stripe credentials are optional
+ * here (payments answer 503 until configured); remaining secrets (Gemini,
+ * ...) are added as they are introduced — see `.env.example`.
  */
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -29,7 +30,12 @@ const envSchema = z.object({
    * Next.js side runs with `--max-http-header-size`; this keeps the API on an
    * equal (larger) footing. Floor is Node's own default.
    */
-  MAX_HTTP_HEADER_SIZE: z.coerce.number().int().min(16_384).max(1_048_576).default(131_072),
+  MAX_HTTP_HEADER_SIZE: z.coerce
+    .number()
+    .int()
+    .min(16_384)
+    .max(1_048_576)
+    .default(131_072),
   /**
    * Origin of the Next.js app that runs Better Auth — must equal the
    * client's `NEXT_PUBLIC_APP_URL` exactly. It is the JWT issuer/audience
@@ -41,6 +47,38 @@ const envSchema = z.object({
     .url()
     .default("http://localhost:3000")
     .transform((value) => value.replace(/\/+$/, "")),
+  /**
+   * Public origin of the Next.js client, used to build Stripe Checkout
+   * success/cancel URLs server-side. Never accepted from a request body —
+   * a client-supplied redirect target would let an attacker turn checkout
+   * into an open redirect. Falls back to `BETTER_AUTH_URL` when unset.
+   */
+  CLIENT_URL: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z
+      .string()
+      .url()
+      .optional()
+      .transform((value) => value?.replace(/\/+$/, "")),
+  ),
+  /**
+   * Stripe secret key (`sk_test_...` / `sk_live_...`) and webhook signing
+   * secret (`whsec_...`). Both are OPTIONAL at boot so the API still runs
+   * before payments are configured — an empty value (a blank line in `.env`
+   * or an unset host variable) is treated as "not configured" — but every
+   * payment endpoint answers 503 `PAYMENTS_NOT_CONFIGURED` while they are
+   * missing (see `modules/payments/stripe.service.ts`). Server-side only —
+   * never exposed through a `NEXT_PUBLIC_` variable and never echoed in an
+   * API response.
+   */
+  STRIPE_SECRET_KEY: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().min(1).optional(),
+  ),
+  STRIPE_WEBHOOK_SECRET: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().min(1).optional(),
+  ),
 });
 
 function formatIssues(error: z.ZodError): string {
@@ -66,6 +104,23 @@ export const env = Object.freeze({
     .filter(Boolean),
   /** Client origin running Better Auth — JWT issuer/audience + JWKS base. */
   betterAuthUrl: result.data.BETTER_AUTH_URL,
+  /**
+   * Client origin for post-checkout redirects (`CLIENT_URL`, falling back to
+   * `BETTER_AUTH_URL`). Used only by the payments module to build absolute
+   * success/cancel URLs.
+   */
+  clientUrl: result.data.CLIENT_URL ?? result.data.BETTER_AUTH_URL,
+  /** Stripe secret key — server-side only. `undefined` disables payments. */
+  stripeSecretKey: result.data.STRIPE_SECRET_KEY,
+  /** Stripe webhook signing secret — server-side only. */
+  stripeWebhookSecret: result.data.STRIPE_WEBHOOK_SECRET,
 });
+
+if (env.isProduction && (!env.stripeSecretKey || !env.stripeWebhookSecret)) {
+  console.warn(
+    "[env] STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET are not set — " +
+      "payment endpoints will answer 503 until they are configured.",
+  );
+}
 
 export type AppEnv = typeof env;

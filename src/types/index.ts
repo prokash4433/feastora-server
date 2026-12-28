@@ -9,8 +9,36 @@
  *
  * Planned (Stage 3+):
  *   BusinessProfile       attached to the user document (FR-055)
- *   BookingStatus, EventStatus, PaymentStatus  database-design §2.4–2.5
+ *   BookingStatus, EventStatus  database-design §2.4–2.5
  */
+
+/**
+ * Transaction lifecycle stored on the `payments` collection. Transitions
+ * happen only through server-side Stripe verification (webhook signature +
+ * API retrieval) — never from a client request (FR-084).
+ *
+ *   Pending → Paid → Refunded
+ *   Pending → Failed            (card declined, session expired, …)
+ */
+export type PaymentStatus = "Pending" | "Paid" | "Failed" | "Refunded";
+
+/**
+ * The booking's *own* payment field — deliberately separate from the
+ * transaction status above. A booking stays `Completed` when a payment
+ * fails; only a verified success flips `Unpaid → Paid`, and only a verified
+ * Stripe refund flips it to `Refunded`.
+ */
+export type BookingPaymentStatus = "Unpaid" | "Paid" | "Failed" | "Refunded";
+
+/** Booking lifecycle (`bookingStatus` on the `bookings` collection). */
+export type BookingStatus =
+  | "Pending"
+  | "Confirmed"
+  | "Preparation"
+  | "In Progress"
+  | "Completed"
+  | "Rejected"
+  | "Cancelled";
 
 /** The three platform roles. Never accepted from a request body (FR-014). */
 export type Role = "customer" | "manager" | "admin";

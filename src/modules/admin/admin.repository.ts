@@ -87,7 +87,11 @@ export async function getRevenueAnalytics(range: DateRange) {
   const [monthly, currentPeriodAgg, previousPeriodAgg] = await Promise.all([
     db
       .collection(PAYMENTS)
-      .aggregate<{ _id: { year: number; month: number }; revenue: number; count: number }>([
+      .aggregate<{
+        _id: { year: number; month: number };
+        revenue: number;
+        count: number;
+      }>([
         {
           $match: {
             status: { $in: ["succeeded", "paid", "Successful", "Paid"] },
@@ -130,7 +134,20 @@ export async function getRevenueAnalytics(range: DateRange) {
       .toArray(),
   ]);
 
-  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const monthNames = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
   const series = monthly.map((m) => ({
     period: `${monthNames[(m._id.month - 1) % 12]} ${m._id.year}`,
     revenue: m.revenue,
@@ -140,7 +157,11 @@ export async function getRevenueAnalytics(range: DateRange) {
   const currentTotal = currentPeriodAgg[0]?.total ?? 0;
   const previousTotal = previousPeriodAgg[0]?.total ?? 0;
   const growthPercent =
-    previousTotal > 0 ? Math.round(((currentTotal - previousTotal) / previousTotal) * 1000) / 10 : currentTotal > 0 ? 100 : 0;
+    previousTotal > 0
+      ? Math.round(((currentTotal - previousTotal) / previousTotal) * 1000) / 10
+      : currentTotal > 0
+        ? 100
+        : 0;
 
   return {
     series,
@@ -168,9 +189,13 @@ export async function getBookingAnalytics(range: DateRange) {
           $group: {
             _id: { year: { $year: "$createdAt" }, month: { $month: "$createdAt" } },
             total: { $sum: 1 },
-            completed: { $sum: { $cond: [{ $eq: ["$bookingStatus", "Completed"] }, 1, 0] } },
+            completed: {
+              $sum: { $cond: [{ $eq: ["$bookingStatus", "Completed"] }, 1, 0] },
+            },
             pending: { $sum: { $cond: [{ $eq: ["$bookingStatus", "Pending"] }, 1, 0] } },
-            cancelled: { $sum: { $cond: [{ $eq: ["$bookingStatus", "Cancelled"] }, 1, 0] } },
+            cancelled: {
+              $sum: { $cond: [{ $eq: ["$bookingStatus", "Cancelled"] }, 1, 0] },
+            },
           },
         },
         { $sort: { "_id.year": 1, "_id.month": 1 } },
@@ -180,12 +205,27 @@ export async function getBookingAnalytics(range: DateRange) {
       .collection(BOOKINGS)
       .aggregate<{ _id: string; count: number }>([
         { $match: { createdAt: { $gte: startDate } } },
-        { $group: { _id: { $ifNull: ["$bookingStatus", "Pending"] }, count: { $sum: 1 } } },
+        {
+          $group: { _id: { $ifNull: ["$bookingStatus", "Pending"] }, count: { $sum: 1 } },
+        },
       ])
       .toArray(),
   ]);
 
-  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const monthNames = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
   const series = monthly.map((m) => ({
     period: `${monthNames[(m._id.month - 1) % 12]} ${m._id.year}`,
     total: m.total,
@@ -226,7 +266,20 @@ export async function getUserGrowthAnalytics(range: DateRange) {
     ])
     .toArray();
 
-  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const monthNames = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
   return agg.map((m) => ({
     period: `${monthNames[(m._id.month - 1) % 12]} ${m._id.year}`,
     customers: m.customers,
@@ -235,46 +288,61 @@ export async function getUserGrowthAnalytics(range: DateRange) {
 }
 
 export async function getRecentActivities() {
-  const [recentCustomers, recentPackages, recentBookings, recentTransactions] = await Promise.all([
-    db
-      .collection(USERS)
-      .find({ role: "customer" }, { projection: { name: 1, email: 1, createdAt: 1, status: 1 } })
-      .sort({ createdAt: -1 })
-      .limit(5)
-      .toArray(),
-    db
-      .collection(PACKAGES)
-      .find({}, { projection: { name: 1, category: 1, pricePerPerson: 1, createdAt: 1 } })
-      .sort({ createdAt: -1 })
-      .limit(5)
-      .toArray(),
-    db
-      .collection(BOOKINGS)
-      .find(
-        {},
-        {
-          projection: {
-            bookingRef: 1,
-            customerName: 1,
-            totalAmount: 1,
-            bookingStatus: 1,
-            createdAt: 1,
+  const [recentCustomers, recentPackages, recentBookings, recentTransactions] =
+    await Promise.all([
+      db
+        .collection(USERS)
+        .find(
+          { role: "customer" },
+          { projection: { name: 1, email: 1, createdAt: 1, status: 1 } },
+        )
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .toArray(),
+      db
+        .collection(PACKAGES)
+        .find(
+          {},
+          { projection: { name: 1, category: 1, pricePerPerson: 1, createdAt: 1 } },
+        )
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .toArray(),
+      db
+        .collection(BOOKINGS)
+        .find(
+          {},
+          {
+            projection: {
+              bookingRef: 1,
+              customerName: 1,
+              totalAmount: 1,
+              bookingStatus: 1,
+              createdAt: 1,
+            },
           },
-        },
-      )
-      .sort({ createdAt: -1 })
-      .limit(5)
-      .toArray(),
-    db
-      .collection(PAYMENTS)
-      .find(
-        { status: { $in: ["succeeded", "paid", "Successful", "Paid"] } },
-        { projection: { amount: 1, paymentMethod: 1, status: 1, createdAt: 1, bookingId: 1 } },
-      )
-      .sort({ createdAt: -1 })
-      .limit(5)
-      .toArray(),
-  ]);
+        )
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .toArray(),
+      db
+        .collection(PAYMENTS)
+        .find(
+          { status: { $in: ["succeeded", "paid", "Successful", "Paid"] } },
+          {
+            projection: {
+              amount: 1,
+              paymentMethod: 1,
+              status: 1,
+              createdAt: 1,
+              bookingId: 1,
+            },
+          },
+        )
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .toArray(),
+    ]);
 
   return {
     recentCustomers: recentCustomers.map((u) => ({
@@ -282,14 +350,20 @@ export async function getRecentActivities() {
       name: String(u.name ?? ""),
       email: String(u.email ?? ""),
       status: String(u.status ?? "active"),
-      createdAt: u.createdAt instanceof Date ? u.createdAt.toISOString() : String(u.createdAt ?? ""),
+      createdAt:
+        u.createdAt instanceof Date
+          ? u.createdAt.toISOString()
+          : String(u.createdAt ?? ""),
     })),
     recentPackages: recentPackages.map((p) => ({
       id: p._id.toString(),
       name: String(p.name ?? ""),
       category: String(p.category ?? ""),
       pricePerPerson: Number(p.pricePerPerson ?? 0),
-      createdAt: p.createdAt instanceof Date ? p.createdAt.toISOString() : String(p.createdAt ?? ""),
+      createdAt:
+        p.createdAt instanceof Date
+          ? p.createdAt.toISOString()
+          : String(p.createdAt ?? ""),
     })),
     recentBookings: recentBookings.map((b) => ({
       id: b._id.toString(),
@@ -297,7 +371,10 @@ export async function getRecentActivities() {
       customerName: String(b.customerName ?? ""),
       totalAmount: Number(b.totalAmount ?? 0),
       bookingStatus: String(b.bookingStatus ?? "Pending"),
-      createdAt: b.createdAt instanceof Date ? b.createdAt.toISOString() : String(b.createdAt ?? ""),
+      createdAt:
+        b.createdAt instanceof Date
+          ? b.createdAt.toISOString()
+          : String(b.createdAt ?? ""),
     })),
     recentTransactions: recentTransactions.map((t) => ({
       id: t._id.toString(),
@@ -305,7 +382,10 @@ export async function getRecentActivities() {
       amount: Number(t.amount ?? 0),
       paymentMethod: String(t.paymentMethod ?? "stripe"),
       status: String(t.status ?? "succeeded"),
-      createdAt: t.createdAt instanceof Date ? t.createdAt.toISOString() : String(t.createdAt ?? ""),
+      createdAt:
+        t.createdAt instanceof Date
+          ? t.createdAt.toISOString()
+          : String(t.createdAt ?? ""),
     })),
   };
 }
@@ -363,7 +443,9 @@ export async function listUsersByRole(
     docs.map(async (u) => {
       const idStr = u._id.toString();
       const [packageCount, bookingCount] = await Promise.all([
-        u.role === "manager" ? db.collection(PACKAGES).countDocuments({ managerId: u._id }) : 0,
+        u.role === "manager"
+          ? db.collection(PACKAGES).countDocuments({ managerId: u._id })
+          : 0,
         u.role === "manager"
           ? db.collection(BOOKINGS).countDocuments({ managerId: u._id })
           : db.collection(BOOKINGS).countDocuments({ customerId: idStr }),
@@ -381,7 +463,10 @@ export async function listUsersByRole(
         status: u.status === "suspended" ? "suspended" : "active",
         packageCount,
         bookingCount,
-        createdAt: u.createdAt instanceof Date ? u.createdAt.toISOString() : String(u.createdAt ?? ""),
+        createdAt:
+          u.createdAt instanceof Date
+            ? u.createdAt.toISOString()
+            : String(u.createdAt ?? ""),
       };
     }),
   );
@@ -405,11 +490,26 @@ export async function getUserDetailById(id: string) {
 
   const [packages, bookings] = await Promise.all([
     user.role === "manager"
-      ? db.collection(PACKAGES).find({ managerId: oid }).sort({ createdAt: -1 }).limit(20).toArray()
+      ? db
+          .collection(PACKAGES)
+          .find({ managerId: oid })
+          .sort({ createdAt: -1 })
+          .limit(20)
+          .toArray()
       : [],
     user.role === "manager"
-      ? db.collection(BOOKINGS).find({ managerId: oid }).sort({ createdAt: -1 }).limit(20).toArray()
-      : db.collection(BOOKINGS).find({ customerId: id }).sort({ createdAt: -1 }).limit(20).toArray(),
+      ? db
+          .collection(BOOKINGS)
+          .find({ managerId: oid })
+          .sort({ createdAt: -1 })
+          .limit(20)
+          .toArray()
+      : db
+          .collection(BOOKINGS)
+          .find({ customerId: id })
+          .sort({ createdAt: -1 })
+          .limit(20)
+          .toArray(),
   ]);
 
   return {
@@ -422,7 +522,10 @@ export async function getUserDetailById(id: string) {
     businessProfile: user.businessProfile ?? undefined,
     role: user.role === "manager" || user.role === "admin" ? user.role : "customer",
     status: user.status === "suspended" ? "suspended" : "active",
-    createdAt: user.createdAt instanceof Date ? user.createdAt.toISOString() : String(user.createdAt ?? ""),
+    createdAt:
+      user.createdAt instanceof Date
+        ? user.createdAt.toISOString()
+        : String(user.createdAt ?? ""),
     packages: packages.map((p) => ({
       id: p._id.toString(),
       name: String(p.name ?? ""),
@@ -483,7 +586,9 @@ export async function updateUserRecord(id: string, updates: Record<string, unkno
 }
 
 export async function countActiveAdmins(): Promise<number> {
-  return db.collection(USERS).countDocuments({ role: "admin", status: { $ne: "suspended" } });
+  return db
+    .collection(USERS)
+    .countDocuments({ role: "admin", status: { $ne: "suspended" } });
 }
 
 export async function deleteUserRecord(id: string) {
@@ -531,7 +636,13 @@ export async function listPackagesAdmin(opts: {
   const skip = (opts.page - 1) * opts.limit;
 
   const [docs, total] = await Promise.all([
-    db.collection(PACKAGES).find(filter).sort({ [sortField]: sortDir }).skip(skip).limit(opts.limit).toArray(),
+    db
+      .collection(PACKAGES)
+      .find(filter)
+      .sort({ [sortField]: sortDir })
+      .skip(skip)
+      .limit(opts.limit)
+      .toArray(),
     db.collection(PACKAGES).countDocuments(filter),
   ]);
 
@@ -542,7 +653,12 @@ export async function listPackagesAdmin(opts: {
         .find({ _id: { $in: managerIds } }, { projection: { name: 1, email: 1 } })
         .toArray()
     : [];
-  const managerMap = new Map(managers.map((m) => [m._id.toString(), { name: String(m.name ?? ""), email: String(m.email ?? "") }]));
+  const managerMap = new Map(
+    managers.map((m) => [
+      m._id.toString(),
+      { name: String(m.name ?? ""), email: String(m.email ?? "") },
+    ]),
+  );
 
   return {
     items: docs.map((p) => {
@@ -562,7 +678,10 @@ export async function listPackagesAdmin(opts: {
         managerEmail: mgr?.email ?? "",
         isActive: p.isActive !== false,
         isVisible: p.isVisible !== false,
-        createdAt: p.createdAt instanceof Date ? p.createdAt.toISOString() : String(p.createdAt ?? ""),
+        createdAt:
+          p.createdAt instanceof Date
+            ? p.createdAt.toISOString()
+            : String(p.createdAt ?? ""),
       };
     }),
     pagination: {
@@ -579,7 +698,11 @@ export async function getPackageByIdAdmin(id: string) {
   if (!oid) return null;
   const p = await db.collection(PACKAGES).findOne({ _id: oid });
   if (!p) return null;
-  const mgr = p.managerId ? await db.collection(USERS).findOne({ _id: p.managerId }, { projection: { name: 1, email: 1 } }) : null;
+  const mgr = p.managerId
+    ? await db
+        .collection(USERS)
+        .findOne({ _id: p.managerId }, { projection: { name: 1, email: 1 } })
+    : null;
   return {
     id: p._id.toString(),
     name: String(p.name ?? ""),
@@ -593,7 +716,8 @@ export async function getPackageByIdAdmin(id: string) {
     managerName: mgr ? String(mgr.name ?? "") : "Unknown Manager",
     isActive: p.isActive !== false,
     isVisible: p.isVisible !== false,
-    createdAt: p.createdAt instanceof Date ? p.createdAt.toISOString() : String(p.createdAt ?? ""),
+    createdAt:
+      p.createdAt instanceof Date ? p.createdAt.toISOString() : String(p.createdAt ?? ""),
   };
 }
 
@@ -631,13 +755,21 @@ export async function listCategoriesAdmin(opts: {
   }
   const skip = (opts.page - 1) * opts.limit;
   const [docs, total] = await Promise.all([
-    db.collection(CATEGORIES).find(filter).sort({ createdAt: -1 }).skip(skip).limit(opts.limit).toArray(),
+    db
+      .collection(CATEGORIES)
+      .find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(opts.limit)
+      .toArray(),
     db.collection(CATEGORIES).countDocuments(filter),
   ]);
 
   const items = await Promise.all(
     docs.map(async (c) => {
-      const packageCount = await db.collection(PACKAGES).countDocuments({ category: c.name });
+      const packageCount = await db
+        .collection(PACKAGES)
+        .countDocuments({ category: c.name });
       return {
         id: c._id.toString(),
         name: String(c.name ?? ""),
@@ -646,8 +778,14 @@ export async function listCategoriesAdmin(opts: {
         image: String(c.image ?? ""),
         isActive: c.isActive !== false,
         packageCount,
-        createdAt: c.createdAt instanceof Date ? c.createdAt.toISOString() : String(c.createdAt ?? ""),
-        updatedAt: c.updatedAt instanceof Date ? c.updatedAt.toISOString() : String(c.updatedAt ?? ""),
+        createdAt:
+          c.createdAt instanceof Date
+            ? c.createdAt.toISOString()
+            : String(c.createdAt ?? ""),
+        updatedAt:
+          c.updatedAt instanceof Date
+            ? c.updatedAt.toISOString()
+            : String(c.updatedAt ?? ""),
       };
     }),
   );
@@ -702,8 +840,10 @@ export async function getCategoryByIdAdmin(id: string) {
     image: String(c.image ?? ""),
     isActive: c.isActive !== false,
     packageCount,
-    createdAt: c.createdAt instanceof Date ? c.createdAt.toISOString() : String(c.createdAt ?? ""),
-    updatedAt: c.updatedAt instanceof Date ? c.updatedAt.toISOString() : String(c.updatedAt ?? ""),
+    createdAt:
+      c.createdAt instanceof Date ? c.createdAt.toISOString() : String(c.createdAt ?? ""),
+    updatedAt:
+      c.updatedAt instanceof Date ? c.updatedAt.toISOString() : String(c.updatedAt ?? ""),
   };
 }
 
@@ -713,7 +853,10 @@ export async function updateCategoryAdmin(id: string, updates: Record<string, un
   if (typeof updates.name === "string") {
     const dup = await db
       .collection(CATEGORIES)
-      .findOne({ _id: { $ne: oid }, name: new RegExp(`^${escapeRegex(updates.name)}$`, "i") });
+      .findOne({
+        _id: { $ne: oid },
+        name: new RegExp(`^${escapeRegex(updates.name)}$`, "i"),
+      });
     if (dup) return { conflict: true as const };
     updates.slug = slugify(updates.name);
   }
@@ -733,7 +876,9 @@ export async function deleteCategoryAdmin(id: string) {
   const cat = await db.collection(CATEGORIES).findOne({ _id: oid });
   if (!cat) return { notFound: true as const };
 
-  const associatedCount = await db.collection(PACKAGES).countDocuments({ category: cat.name });
+  const associatedCount = await db
+    .collection(PACKAGES)
+    .countDocuments({ category: cat.name });
   if (associatedCount > 0) {
     return { hasPackages: true as const, associatedCount };
   }
@@ -758,26 +903,36 @@ export async function listBookingsAdmin(opts: {
   sortOrder: "asc" | "desc";
 }) {
   const filter: Filter<Document> = {};
+  // Every clause below must AND-compose. Search and the reported-only toggle
+  // both need `$or`, so each is pushed into `$and` instead of overwriting
+  // `filter.$or` — the reported toggle used to silently discard the search.
+  const and: Filter<Document>[] = [];
+
   if (opts.search) {
     const rx = new RegExp(escapeRegex(opts.search), "i");
-    filter.$or = [{ customerName: rx }, { customerEmail: rx }, { bookingRef: rx }];
+    and.push({
+      $or: [{ customerName: rx }, { customerEmail: rx }, { bookingRef: rx }],
+    });
   }
   if (opts.managerId) {
+    // An unknown id must match NOTHING. Skipping the clause instead would
+    // quietly widen the result back to every booking on the platform.
     const mOid = toObjectId(opts.managerId);
-    if (mOid) filter.managerId = mOid;
+    filter.managerId = mOid ?? { $in: [] };
   }
   if (opts.bookingStatus && opts.bookingStatus !== "all") {
     filter.bookingStatus = opts.bookingStatus;
   }
   if (opts.paymentStatus && opts.paymentStatus !== "all") {
-    filter.paymentStatus = opts.paymentStatus;
+    filter.paymentStatus = paymentStatusFilter(opts.paymentStatus);
   }
   if (opts.eventDate) {
     filter.eventDate = opts.eventDate;
   }
   if (opts.reportedOnly) {
-    filter.$or = [{ reported: true }, { bookingStatus: "Flagged" }];
+    and.push({ $or: [{ reported: true }, { bookingStatus: "Flagged" }] });
   }
+  if (and.length > 0) filter.$and = and;
 
   const sortField = ["createdAt", "eventDate", "totalAmount"].includes(opts.sortBy)
     ? opts.sortBy
@@ -786,15 +941,26 @@ export async function listBookingsAdmin(opts: {
   const skip = (opts.page - 1) * opts.limit;
 
   const [docs, total] = await Promise.all([
-    db.collection(BOOKINGS).find(filter).sort({ [sortField]: sortDir }).skip(skip).limit(opts.limit).toArray(),
+    db
+      .collection(BOOKINGS)
+      .find(filter)
+      .sort({ [sortField]: sortDir })
+      .skip(skip)
+      .limit(opts.limit)
+      .toArray(),
     db.collection(BOOKINGS).countDocuments(filter),
   ]);
 
   const managerIds = [...new Set(docs.map((d) => d.managerId).filter(Boolean))];
   const managers = managerIds.length
-    ? await db.collection(USERS).find({ _id: { $in: managerIds } }, { projection: { name: 1 } }).toArray()
+    ? await db
+        .collection(USERS)
+        .find({ _id: { $in: managerIds } }, { projection: { name: 1 } })
+        .toArray()
     : [];
-  const managerMap = new Map(managers.map((m) => [m._id.toString(), String(m.name ?? "")]));
+  const managerMap = new Map(
+    managers.map((m) => [m._id.toString(), String(m.name ?? "")]),
+  );
 
   return {
     items: docs.map((b) => ({
@@ -804,17 +970,32 @@ export async function listBookingsAdmin(opts: {
       customerName: String(b.customerName ?? ""),
       customerEmail: String(b.customerEmail ?? ""),
       managerId: b.managerId ? b.managerId.toString() : "",
-      managerName: b.managerId ? managerMap.get(b.managerId.toString()) ?? "Unknown Manager" : "Unknown Manager",
-      packageName: String((b.packageSnapshot as Record<string, unknown> | undefined)?.name ?? "Package"),
+      managerName: b.managerId
+        ? (managerMap.get(b.managerId.toString()) ?? "Unknown Manager")
+        : "Unknown Manager",
+      packageName: String(
+        (b.packageSnapshot as Record<string, unknown> | undefined)?.name ?? "Package",
+      ),
+      eventType: typeof b.eventType === "string" ? b.eventType : "",
       eventDate: String(b.eventDate ?? ""),
       eventLocation: String(b.eventLocation ?? ""),
       guestCount: Number(b.guestCount ?? 0),
       totalAmount: Number(b.totalAmount ?? 0),
+      currency: typeof b.currency === "string" ? b.currency : "usd",
       paymentStatus: String(b.paymentStatus ?? "Unpaid"),
       bookingStatus: String(b.bookingStatus ?? "Pending"),
+      // FR-085: a delivered event whose invoice is still open. Computed
+      // server-side from the two stored fields — never sent by the client.
+      awaitingPayment: isAwaitingPayment(b.bookingStatus, b.paymentStatus),
       reported: Boolean(b.reported ?? false),
       reportReason: typeof b.reportReason === "string" ? b.reportReason : undefined,
-      createdAt: b.createdAt instanceof Date ? b.createdAt.toISOString() : String(b.createdAt ?? ""),
+      rejectionReason:
+        typeof b.rejectionReason === "string" ? b.rejectionReason : undefined,
+      adminNotes: typeof b.adminNotes === "string" ? b.adminNotes : undefined,
+      createdAt:
+        b.createdAt instanceof Date
+          ? b.createdAt.toISOString()
+          : String(b.createdAt ?? ""),
     })),
     pagination: {
       page: opts.page,
@@ -825,12 +1006,53 @@ export async function listBookingsAdmin(opts: {
   };
 }
 
+/**
+ * Booking payment statuses are stored as `Unpaid | Paid | Failed | Refunded`
+ * while the platform vocabulary (and the `payments` collection) is
+ * `Pending | Paid | Failed | Refunded`. The admin filter offers the latter,
+ * so `Pending` has to match both spellings — otherwise the filter would
+ * silently return zero rows for every "Pending" selection.
+ */
+function paymentStatusFilter(value: string): string | { $in: string[] } {
+  const normalised = value.trim();
+  if (/^unpaid$/i.test(normalised) || /^pending$/i.test(normalised)) {
+    return { $in: ["Unpaid", "Pending"] };
+  }
+  return normalised;
+}
+
+/**
+ * FR-085 — "Awaiting Payment": the service was delivered (Completed) but no
+ * verified payment has flipped the booking to Paid. Derived, never stored,
+ * so a stale flag can never disagree with the two source fields.
+ */
+export function isAwaitingPayment(
+  bookingStatus: unknown,
+  paymentStatus: unknown,
+): boolean {
+  return bookingStatus === "Completed" && paymentStatus !== "Paid";
+}
+
 export async function getBookingByIdAdmin(id: string) {
   const oid = toObjectId(id);
   if (!oid) return null;
   const b = await db.collection(BOOKINGS).findOne({ _id: oid });
   if (!b) return null;
-  const mgr = b.managerId ? await db.collection(USERS).findOne({ _id: b.managerId }, { projection: { name: 1, email: 1 } }) : null;
+  const [mgr, transactions] = await Promise.all([
+    b.managerId
+      ? db
+          .collection(USERS)
+          .findOne({ _id: b.managerId }, { projection: { name: 1, email: 1 } })
+      : Promise.resolve(null),
+    // FR-075 — the complete payment trail for this booking, read from the
+    // same `payments` collection the Stripe webhook writes to, so the admin
+    // view can never disagree with the transaction ledger.
+    db
+      .collection(PAYMENTS)
+      .find({ bookingId: b._id.toString() })
+      .sort({ createdAt: -1 })
+      .toArray(),
+  ]);
   return {
     id: b._id.toString(),
     bookingRef: String(b.bookingRef ?? ""),
@@ -839,22 +1061,35 @@ export async function getBookingByIdAdmin(id: string) {
     customerEmail: String(b.customerEmail ?? ""),
     managerId: b.managerId ? b.managerId.toString() : "",
     managerName: mgr ? String(mgr.name ?? "") : "Unknown Manager",
+    managerEmail: mgr ? String(mgr.email ?? "") : "",
     packageSnapshot: b.packageSnapshot ?? {},
+    eventType: typeof b.eventType === "string" ? b.eventType : "",
     eventDate: String(b.eventDate ?? ""),
     eventLocation: String(b.eventLocation ?? ""),
     guestCount: Number(b.guestCount ?? 0),
     totalAmount: Number(b.totalAmount ?? 0),
+    currency: typeof b.currency === "string" ? b.currency : "usd",
     paymentStatus: String(b.paymentStatus ?? "Unpaid"),
     bookingStatus: String(b.bookingStatus ?? "Pending"),
-    specialInstructions: typeof b.specialInstructions === "string" ? b.specialInstructions : "",
+    awaitingPayment: isAwaitingPayment(b.bookingStatus, b.paymentStatus),
+    specialInstructions:
+      typeof b.specialInstructions === "string" ? b.specialInstructions : "",
     reported: Boolean(b.reported ?? false),
     reportReason: typeof b.reportReason === "string" ? b.reportReason : undefined,
+    rejectionReason:
+      typeof b.rejectionReason === "string" ? b.rejectionReason : undefined,
     adminNotes: typeof b.adminNotes === "string" ? b.adminNotes : undefined,
-    createdAt: b.createdAt instanceof Date ? b.createdAt.toISOString() : String(b.createdAt ?? ""),
+    transactions: transactions.map(mapTransactionDoc),
+    createdAt:
+      b.createdAt instanceof Date ? b.createdAt.toISOString() : String(b.createdAt ?? ""),
   };
 }
 
-export async function updateBookingStatusAdmin(id: string, bookingStatus: string, adminNotes?: string) {
+export async function updateBookingStatusAdmin(
+  id: string,
+  bookingStatus: string,
+  adminNotes?: string,
+) {
   const oid = toObjectId(id);
   if (!oid) return null;
   const setFields: Record<string, unknown> = { bookingStatus, updatedAt: new Date() };
@@ -881,10 +1116,28 @@ export async function listTransactionsAdmin(opts: {
 }) {
   const filter: Filter<Document> = {};
   if (opts.status && opts.status !== "all") {
-    filter.status = opts.status;
+    // The dashboard filter sends `succeeded` for a successful payment while
+    // the collection stores the canonical `Paid` (see payments.repository).
+    // Normalise both directions so the filter can never silently return 0 rows.
+    const statusMap: Record<string, string> = {
+      succeeded: "Paid",
+      successful: "Paid",
+      paid: "Paid",
+      pending: "Pending",
+      failed: "Failed",
+      refunded: "Refunded",
+    };
+    filter.status = statusMap[opts.status.toLowerCase()] ?? opts.status;
   }
   if (opts.paymentMethod && opts.paymentMethod !== "all") {
-    filter.paymentMethod = opts.paymentMethod;
+    // Rows carry BOTH `provider` ("stripe") and `paymentMethod` ("card").
+    // A direct field match (not `$or`) keeps this clause AND-compatible with
+    // the search filter below, which owns `filter.$or`.
+    if (opts.paymentMethod === "stripe") {
+      filter.provider = "stripe";
+    } else {
+      filter.paymentMethod = opts.paymentMethod;
+    }
   }
   if (opts.dateFrom || opts.dateTo) {
     const dateFilter: Record<string, Date> = {};
@@ -894,33 +1147,37 @@ export async function listTransactionsAdmin(opts: {
   }
   if (opts.search) {
     const rx = new RegExp(escapeRegex(opts.search), "i");
-    filter.$or = [{ stripeSessionId: rx }, { stripePaymentIntentId: rx }, { customerName: rx }];
+    filter.$or = [
+      { transactionId: rx },
+      { stripeSessionId: rx },
+      { stripePaymentIntentId: rx },
+      { customerName: rx },
+      { customerEmail: rx },
+      { managerName: rx },
+      { packageTitle: rx },
+      { bookingId: rx },
+    ];
   }
 
-  const sortField = ["createdAt", "amount", "status"].includes(opts.sortBy) ? opts.sortBy : "createdAt";
+  const sortField = ["createdAt", "amount", "status"].includes(opts.sortBy)
+    ? opts.sortBy
+    : "createdAt";
   const sortDir = opts.sortOrder === "asc" ? 1 : -1;
   const skip = (opts.page - 1) * opts.limit;
 
   const [docs, total] = await Promise.all([
-    db.collection(PAYMENTS).find(filter).sort({ [sortField]: sortDir }).skip(skip).limit(opts.limit).toArray(),
+    db
+      .collection(PAYMENTS)
+      .find(filter)
+      .sort({ [sortField]: sortDir })
+      .skip(skip)
+      .limit(opts.limit)
+      .toArray(),
     db.collection(PAYMENTS).countDocuments(filter),
   ]);
 
   return {
-    items: docs.map((t) => ({
-      id: t._id.toString(),
-      bookingId: t.bookingId ? String(t.bookingId) : "",
-      customerId: t.customerId ? String(t.customerId) : "",
-      customerName: String(t.customerName ?? "Customer"),
-      managerId: t.managerId ? String(t.managerId) : "",
-      managerName: String(t.managerName ?? "Manager"),
-      amount: Number(t.amount ?? 0),
-      currency: String(t.currency ?? "USD"),
-      paymentMethod: String(t.paymentMethod ?? "stripe"),
-      status: String(t.status ?? "pending"),
-      stripeTransactionId: String(t.stripePaymentIntentId ?? t.stripeSessionId ?? ""),
-      createdAt: t.createdAt instanceof Date ? t.createdAt.toISOString() : String(t.createdAt ?? ""),
-    })),
+    items: docs.map(mapTransactionDoc),
     pagination: {
       page: opts.page,
       limit: opts.limit,
@@ -930,25 +1187,43 @@ export async function listTransactionsAdmin(opts: {
   };
 }
 
+/**
+ * `payments` document → the admin transaction DTO. The stable app-level
+ * transaction id (FR-083) leads; the Stripe ids remain available for
+ * cross-checking in the Stripe dashboard. No secret ever appears here.
+ */
+function mapTransactionDoc(t: Document) {
+  return {
+    id: t._id.toString(),
+    transactionId: String(t.transactionId ?? ""),
+    bookingId: t.bookingId ? String(t.bookingId) : "",
+    customerId: t.customerId ? String(t.customerId) : "",
+    customerName: String(t.customerName ?? "Customer"),
+    customerEmail: String(t.customerEmail ?? ""),
+    managerId: t.managerId ? String(t.managerId) : "",
+    managerName: String(t.managerName ?? "Manager"),
+    packageTitle: String(t.packageTitle ?? ""),
+    amount: Number(t.amount ?? 0),
+    currency: String(t.currency ?? "USD"),
+    paymentMethod: String(t.paymentMethod ?? "card"),
+    provider: String(t.provider ?? "stripe"),
+    status: String(t.status ?? "Pending"),
+    stripeTransactionId: String(
+      t.transactionId ?? t.stripePaymentIntentId ?? t.stripeSessionId ?? "",
+    ),
+    stripePaymentIntentId: String(t.stripePaymentIntentId ?? ""),
+    paidAt: t.paidAt instanceof Date ? t.paidAt.toISOString() : "",
+    createdAt:
+      t.createdAt instanceof Date ? t.createdAt.toISOString() : String(t.createdAt ?? ""),
+  };
+}
+
 export async function getTransactionByIdAdmin(id: string) {
   const oid = toObjectId(id);
   if (!oid) return null;
   const t = await db.collection(PAYMENTS).findOne({ _id: oid });
   if (!t) return null;
-  return {
-    id: t._id.toString(),
-    bookingId: t.bookingId ? String(t.bookingId) : "",
-    customerId: t.customerId ? String(t.customerId) : "",
-    customerName: String(t.customerName ?? "Customer"),
-    managerId: t.managerId ? String(t.managerId) : "",
-    managerName: String(t.managerName ?? "Manager"),
-    amount: Number(t.amount ?? 0),
-    currency: String(t.currency ?? "USD"),
-    paymentMethod: String(t.paymentMethod ?? "stripe"),
-    status: String(t.status ?? "pending"),
-    stripeTransactionId: String(t.stripePaymentIntentId ?? t.stripeSessionId ?? ""),
-    createdAt: t.createdAt instanceof Date ? t.createdAt.toISOString() : String(t.createdAt ?? ""),
-  };
+  return mapTransactionDoc(t);
 }
 
 export async function getTransactionsSummaryAdmin() {
