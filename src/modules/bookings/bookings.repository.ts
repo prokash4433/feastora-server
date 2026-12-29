@@ -105,6 +105,42 @@ export async function createBookingDoc(data: NewBookingData): Promise<BookingRec
   return toBookingRecord(doc);
 }
 
+/**
+ * Statuses that still represent a live booking request. A booking in any of
+ * them blocks an identical re-submission (see `findActiveDuplicateBooking`).
+ */
+const ACTIVE_BOOKING_STATUSES: readonly BookingStatus[] = [
+  "Pending",
+  "Confirmed",
+  "Preparation",
+  "In Progress",
+];
+
+/**
+ * Duplicate guard for `POST /bookings`: one customer must not be able to
+ * store the same live request twice (double-clicked submit button, retried
+ * form, flaky network). Without it every manager dashboard would show the
+ * identical request twice. A previous request that was rejected or cancelled
+ * does not block a fresh attempt.
+ */
+export async function findActiveDuplicateBooking(
+  customerId: string,
+  packageId: string,
+  eventDate: string,
+): Promise<BookingRecord | null> {
+  if (!ObjectId.isValid(packageId)) return null;
+  const filter: Record<string, unknown> = {
+    customerId,
+    packageId: new ObjectId(packageId),
+    eventDate,
+    bookingStatus: { $in: [...ACTIVE_BOOKING_STATUSES] },
+  };
+  const doc = await db
+    .collection<BookingDoc>(BOOKINGS_COLLECTION)
+    .findOne(filter);
+  return doc ? toBookingRecord(doc) : null;
+}
+
 export async function findBookingsByCustomer(
   customerId: string,
 ): Promise<BookingRecord[]> {
@@ -132,21 +168,21 @@ function escapeRegex(value: string): string {
 }
 
 /**
- * Shared query builder for the manager's bookings. The bugs this replaces are
- * why the endpoint always came back empty:
- *   - `managerId` is stored as an ObjectId — filtering on the raw string
- *     never matches a document;
+ * Shared query builder for the manager-facing queue. Every authorized manager
+ * sees every request (the queue is platform-wide), so this deliberately does
+ * NOT scope by `managerId` — each row still carries its own `managerId` for
+ * ownership display and for pages that must stay revenue-scoped.
+ *
+ * Historical bugs this shape still guards against (they made the endpoint
+ * come back empty):
  *   - the status field is `bookingStatus`, not `status`;
  *   - `q` searched `packageTitle`, a field that does not exist on any
  *     document (the name lives in `packageSnapshot.name`).
- * Returns `null` when the manager id is not a valid ObjectId.
  */
 function buildManagerBookingsQuery(
-  managerId: string,
   filters: ManagerBookingsFilters,
-): Record<string, unknown> | null {
-  if (!ObjectId.isValid(managerId)) return null;
-  const query: Record<string, unknown> = { managerId: new ObjectId(managerId) };
+): Record<string, unknown> {
+  const query: Record<string, unknown> = {};
   if (filters.status) query.bookingStatus = filters.status;
   if (filters.paymentStatus) query.paymentStatus = filters.paymentStatus;
   if (filters.q) {
@@ -234,16 +270,14 @@ function docToRecord(doc: Document): BookingRecord {
 }
 
 /**
- * Full (unpaginated) list of a manager's bookings, newest first, enriched
- * with the customers' current profile details. This is the shape the
- * dashboard pages consume (`BookingCreatedRecord[]`).
+ * Full (unpaginated) list of the manager queue, newest first, enriched with
+ * the customers' current profile details. This is the shape the dashboard
+ * pages consume (`BookingCreatedRecord[]`).
  */
 export async function findManagerBookingsFiltered(
-  managerId: string,
   filters: ManagerBookingsFilters,
 ): Promise<EnrichedManagerBooking[]> {
-  const query = buildManagerBookingsQuery(managerId, filters);
-  if (!query) return [];
+  const query = buildManagerBookingsQuery(filters);
   const docs = await db
     .collection(BOOKINGS_COLLECTION)
     .find(query)
@@ -286,12 +320,20 @@ export async function findBookingById(id: string): Promise<BookingRecord | null>
 export async function updateBookingStatus(
   id: string,
   bookingStatus: string,
+  /**
+   * When set, the write only lands if the document still carries this status:
+   * a second manager advancing the same booking concurrently gets `null`
+   * instead of silently overwriting the other manager's write.
+   */
+  expectedStatus?: BookingStatus,
 ): Promise<BookingRecord | null> {
   if (!ObjectId.isValid(id)) return null;
+  const filter: Record<string, unknown> = { _id: new ObjectId(id) };
+  if (expectedStatus) filter.bookingStatus = expectedStatus;
   const d = await db
     .collection<BookingDoc>(BOOKINGS_COLLECTION)
     .findOneAndUpdate(
-      { _id: new ObjectId(id) },
+      filter,
       { $set: { bookingStatus: bookingStatus as "Pending", updatedAt: new Date() } },
       { returnDocument: "after" },
     );
@@ -365,7 +407,6 @@ async function enrichBookingsWithCustomers(
 }
 
 export async function findManagerBookingsPaginated(
-  managerId: string,
   filters: ManagerBookingsFilters & {
     page: number;
     limit: number;
@@ -374,18 +415,7 @@ export async function findManagerBookingsPaginated(
   items: EnrichedManagerBooking[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
 }> {
-  const query = buildManagerBookingsQuery(managerId, filters);
-  if (!query) {
-    return {
-      items: [],
-      pagination: {
-        page: filters.page,
-        limit: filters.limit,
-        total: 0,
-        totalPages: 1,
-      },
-    };
-  }
+  const query = buildManagerBookingsQuery(filters);
 
   const skip = (filters.page - 1) * filters.limit;
   const [docs, total] = await Promise.all([
@@ -424,6 +454,12 @@ export async function updateBookingDecision(
   id: string,
   status: "Confirmed" | "Rejected",
   reason?: string,
+  /**
+   * Expected current status (`Pending`): with every manager now able to act
+   * on the shared queue, the guard makes a concurrent accept/reject a clean
+   * conflict instead of last-write-wins.
+   */
+  expectedStatus?: BookingStatus,
 ): Promise<BookingRecord | null> {
   if (!ObjectId.isValid(id)) return null;
   // `bookingStatus` is the canonical field every reader consults; writing
@@ -434,9 +470,12 @@ export async function updateBookingDecision(
   };
   if (reason) $set.rejectionReason = reason;
 
+  const filter: Record<string, unknown> = { _id: new ObjectId(id) };
+  if (expectedStatus) filter.bookingStatus = expectedStatus;
+
   const updated = await db
     .collection("bookings")
-    .findOneAndUpdate({ _id: new ObjectId(id) }, { $set }, { returnDocument: "after" });
+    .findOneAndUpdate(filter, { $set }, { returnDocument: "after" });
   if (!updated) return null;
   return findBookingById(id);
 }

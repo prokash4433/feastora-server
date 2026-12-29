@@ -27,11 +27,11 @@ bookingsRouter.get(
   myBookingsHandler,
 );
 
-// Manager (FR-064–FR-066) — EXCLUSIVELY the signed-in manager's own
-// bookings. Gated by capability rather than a role list: `booking:read:managed`
-// is held by the `manager` role only, so an admin (who owns nothing here) and
-// every customer are refused with 403 before the handler runs, and the
-// repository still filters on `managerId = req.user.id` as a second layer.
+// Manager queue (FR-064–FR-066) — shared by every catering manager: any
+// authorized manager sees and acts on every booking request, so the handler
+// applies no `managerId` filter. Gated by capability rather than a role list:
+// `booking:read:managed` is held by the `manager` role only, so an admin and
+// every customer are refused with 403 before the handler runs.
 bookingsRouter.get(
   "/bookings/manager",
   requireAuth,
@@ -50,8 +50,10 @@ bookingsRouter.patch(
 );
 
 // Manager decision + event workflow (FR-064, FR-066). Both are gated by a
-// manager-only capability and then re-checked for ownership in the handler,
-// so a manager can never accept, reject or advance somebody else's booking.
+// manager-only capability, so any manager may act on any request in the
+// shared queue; the handlers re-check the booking's state and write with an
+// `expectedStatus` guard so two managers acting at once can never silently
+// overwrite each other.
 bookingsRouter.patch(
   "/bookings/:id/decision",
   requireAuth,

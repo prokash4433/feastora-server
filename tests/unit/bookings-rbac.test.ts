@@ -180,7 +180,7 @@ describe("server-side booking status validation", () => {
     assert.equal(bookingsQuerySchema.parse({}).reportedOnly, false);
   });
 
-  it("scopes the manager list query to a single manager id", async () => {
+  it("validates the manager list query filters", async () => {
     const { managerBookingsQuerySchema } = await import(
       "../../src/modules/bookings/bookings.validation.js"
     );

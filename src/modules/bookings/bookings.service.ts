@@ -5,6 +5,7 @@ import { AppError } from "../../utils/app-error.js";
 import { findById } from "../packages/packages.repository.js";
 import {
   createBookingDoc,
+  findActiveDuplicateBooking,
   findBookingsByCustomer,
   type BookingRecord,
 } from "./bookings.repository.js";
@@ -23,6 +24,11 @@ function startOfUtcDay(dateStr: string): Date {
 /**
  * Create a booking request without payment processing (FR-040, FR-054).
  * Recomputes `totalAmount` strictly from the live MongoDB package document.
+ *
+ * `managerId` is always the owner of the selected package (never the caller's
+ * guess), so the record stays attributable even though the manager queue that
+ * reads it is shared by every manager. An identical live request from the same
+ * customer is refused with 409 rather than stored twice.
  */
 export async function createBooking(
   user: SessionUser,
@@ -51,6 +57,18 @@ export async function createBooking(
     throw AppError.badRequest(
       "Please select a valid future event date.",
       "INVALID_EVENT_DATE",
+    );
+  }
+
+  const duplicate = await findActiveDuplicateBooking(
+    user.id,
+    pkg.id,
+    input.eventDate,
+  );
+  if (duplicate) {
+    throw AppError.conflict(
+      "You already have an active booking request for this package on the selected date.",
+      "DUPLICATE_BOOKING",
     );
   }
 

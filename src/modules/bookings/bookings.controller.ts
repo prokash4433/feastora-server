@@ -39,12 +39,14 @@ export const managerBookingsHandler: RequestHandler = asyncHandler(async (req, r
   const query = managerBookingsQuerySchema.parse(req.query);
   // Opt-in pagination: no `page`/`limit` → the full list as a plain array
   // (what the dashboard pages consume); either param → `{ items, pagination }`.
+  // The queue is shared by every manager, so no managerId is applied here:
+  // access is enforced by the `booking:read:managed` gate on the route.
   if (query.page === undefined && query.limit === undefined) {
-    const items = await findManagerBookingsFiltered(req.user.id, query);
+    const items = await findManagerBookingsFiltered(query);
     sendSuccess(res, items, "OK");
     return;
   }
-  const result = await findManagerBookingsPaginated(req.user.id, {
+  const result = await findManagerBookingsPaginated({
     ...query,
     page: query.page ?? 1,
     limit: query.limit ?? 10,
@@ -58,11 +60,13 @@ export const getBookingByIdHandler: RequestHandler = asyncHandler(async (req, re
   const booking = await findEnrichedBookingById(id);
   if (!booking) throw AppError.notFound("Booking not found.", "BOOKING_NOT_FOUND");
 
-  const isOwner =
+  // Detail is open to admins, to every manager (the shared queue) and to the
+  // customer who submitted it — nobody else.
+  const mayView =
     req.user.role === "admin" ||
-    ownsResource(req.user.id, booking.customerId) ||
-    ownsResource(req.user.id, booking.managerId);
-  if (!isOwner) {
+    req.user.role === "manager" ||
+    ownsResource(req.user.id, booking.customerId);
+  if (!mayView) {
     throw AppError.forbidden("You do not have access to this booking.");
   }
 
@@ -77,12 +81,14 @@ export const decisionHandler: RequestHandler = asyncHandler(async (req, res) => 
   const existing = await findBookingById(id);
   if (!existing) throw AppError.notFound("Booking not found.", "BOOKING_NOT_FOUND");
 
-  // Ownership is mandatory: the route is gated by the manager-only
-  // `booking:respond` capability, and this second check guarantees no
-  // manager can accept/reject a booking belonging to somebody else's
-  // packages (FR-064, user-roles-and-permissions.md §4).
-  if (!ownsResource(req.user.id, existing.managerId)) {
-    throw AppError.forbidden("You do not own this booking.");
+  // Shared queue: the route already enforced the manager-only
+  // `booking:respond` capability, so any signed-in manager may accept or
+  // reject any request — no per-manager ownership filter is applied (that
+  // filter is exactly what used to hide requests from every dashboard but
+  // one). Consistency instead comes from the state machine below plus the
+  // `expectedStatus: "Pending"` guard on the write.
+  if (req.user.role !== "manager") {
+    throw AppError.forbidden("Only a catering manager can decide a booking.");
   }
 
   if (existing.bookingStatus !== "Pending") {
@@ -94,8 +100,17 @@ export const decisionHandler: RequestHandler = asyncHandler(async (req, res) => 
 
   const nextStatus =
     decision === "Confirmed" || decision === "accept" ? "Confirmed" : "Rejected";
-  const updated = await updateBookingDecision(id, nextStatus, reason);
-  if (!updated) throw AppError.notFound("Booking not found.", "BOOKING_NOT_FOUND");
+  const updated = await updateBookingDecision(id, nextStatus, reason, "Pending");
+  if (!updated) {
+    // The row changed between the read above and the write: either another
+    // manager decided it concurrently, or it is gone. Never overwrite.
+    const current = await findBookingById(id);
+    if (!current) throw AppError.notFound("Booking not found.", "BOOKING_NOT_FOUND");
+    throw AppError.conflict(
+      `This booking was already ${current.bookingStatus === "Pending" ? "updated" : current.bookingStatus.toLowerCase()} by another manager.`,
+      "BOOKING_ALREADY_DECIDED",
+    );
+  }
 
   sendSuccess(res, updated, `Booking ${nextStatus.toLowerCase()}.`);
 });
@@ -108,11 +123,12 @@ export const eventStatusHandler: RequestHandler = asyncHandler(async (req, res) 
   const existing = await findBookingById(id);
   if (!existing) throw AppError.notFound("Booking not found.", "BOOKING_NOT_FOUND");
 
-  // Same ownership rule as the decision handler (FR-066): only the owning
-  // manager advances the Confirmed → Preparation → In Progress → Completed
-  // workflow of their own bookings.
-  if (!ownsResource(req.user.id, existing.managerId)) {
-    throw AppError.forbidden("You do not own this booking.");
+  // Same shared-queue rule as the decision handler (FR-066): any manager may
+  // advance the Confirmed → Preparation → In Progress → Completed workflow of
+  // any booking; the transition order below and the `expectedStatus` guard on
+  // the write keep every dashboard on the same state.
+  if (req.user.role !== "manager") {
+    throw AppError.forbidden("Only a catering manager can update an event status.");
   }
 
   const currentIndex = EVENT_STATUS_ORDER.indexOf(
@@ -133,8 +149,15 @@ export const eventStatusHandler: RequestHandler = asyncHandler(async (req, res) 
     );
   }
 
-  const updated = await updateBookingStatus(id, status);
-  if (!updated) throw AppError.notFound("Booking not found.", "BOOKING_NOT_FOUND");
+  const updated = await updateBookingStatus(id, status, existing.bookingStatus);
+  if (!updated) {
+    const current = await findBookingById(id);
+    if (!current) throw AppError.notFound("Booking not found.", "BOOKING_NOT_FOUND");
+    throw AppError.conflict(
+      `This booking just moved to "${current.bookingStatus}" — reload to see the latest state.`,
+      "BOOKING_ALREADY_UPDATED",
+    );
+  }
 
   sendSuccess(res, updated, "Event status updated.");
 });
