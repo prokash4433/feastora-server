@@ -321,7 +321,7 @@ describe("hosted checkout line description", () => {
   });
 });
 
-describe("payable booking statuses (pay once the manager accepts)", () => {
+describe("payable booking statuses (Pay After Service Completion)", () => {
   let isPayableBookingStatus: typeof PaymentConfig.isPayableBookingStatus;
 
   before(async () => {
@@ -329,14 +329,23 @@ describe("payable booking statuses (pay once the manager accepts)", () => {
     isPayableBookingStatus = paymentConfig.isPayableBookingStatus;
   });
 
-  it("opens checkout from the manager's confirmation onwards", () => {
-    for (const status of ["Confirmed", "Preparation", "In Progress", "Completed"]) {
-      assert.equal(isPayableBookingStatus(status), true, status);
-    }
+  it("opens checkout only once the manager marks the event Completed", () => {
+    assert.equal(isPayableBookingStatus("Completed"), true);
   });
 
-  it("keeps unaccepted and dead bookings locked", () => {
-    for (const status of ["Pending", "Rejected", "Cancelled", "Paid", "", null, undefined]) {
+  it("keeps every pre-delivery and dead booking locked", () => {
+    for (const status of [
+      "Pending",
+      "Confirmed",
+      "Preparation",
+      "In Progress",
+      "Rejected",
+      "Cancelled",
+      "Paid",
+      "",
+      null,
+      undefined,
+    ]) {
       assert.equal(isPayableBookingStatus(status), false, String(status));
     }
   });

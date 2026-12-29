@@ -29,6 +29,7 @@ import {
 } from "./payments.repository.js";
 import {
   createStripeCheckoutSession,
+  findCheckoutSessionIdByPaymentIntent,
   retrieveStripeCheckoutSession,
   verifyStripeWebhookSignature,
   type StripeCheckoutSession,
@@ -78,9 +79,9 @@ function buildRedirectUrls(bookingId: string): { successUrl: string; cancelUrl: 
  * amount charged is derived from them — a manipulated browser request can
  * change nothing (FR-086).
  *
- * Eligibility (pay once the manager accepts the booking):
- *   booking must be owned by the caller, in a payable state
- *   (`Confirmed` → `Completed`), and not yet `Paid`.
+ * Eligibility (Pay After Service Completion):
+ *   booking must be owned by the caller, **`Completed`** (the manager has
+ *   delivered the service), and not yet `Paid`.
  */
 export async function initiateCheckout(user: SessionUser, input: CheckoutInput) {
   const booking = await findBookingById(input.bookingId);
@@ -92,8 +93,8 @@ export async function initiateCheckout(user: SessionUser, input: CheckoutInput) 
   }
   if (!isPayableBookingStatus(booking.bookingStatus)) {
     throw AppError.conflict(
-      "Payment unlocks once your Catering Manager accepts this booking.",
-      "BOOKING_NOT_CONFIRMED",
+      "Payment unlocks once your Catering Manager marks the event Completed.",
+      "BOOKING_NOT_COMPLETED",
     );
   }
   if (booking.paymentStatus === "Paid") {
@@ -257,7 +258,7 @@ export async function initiateCheckout(user: SessionUser, input: CheckoutInput) 
 /** Why the Pay button is (or is not) available for this booking. */
 type PaymentBlockedReason =
   | "BOOKING_NOT_FOUND"
-  | "BOOKING_NOT_CONFIRMED"
+  | "BOOKING_NOT_COMPLETED"
   | "BOOKING_NOT_ACTIVE"
   | "ALREADY_PAID"
   | null;
@@ -292,16 +293,40 @@ export async function getBookingPaymentState(
     }
   }
 
-  const [paidTransaction, latestAttempt] = await Promise.all([
-    findPaidTransaction(booking.id),
-    findLatestAttempt(booking.id),
-  ]);
+  // The signed webhook is the PRIMARY path that records a payment — but not
+  // the only trusted one. While an attempt is still Pending, re-read the
+  // Checkout Session from Stripe (server-to-server, secret key) and run it
+  // through the same idempotent, amount-checked finalisation the webhook
+  // uses. This is what lets the customer's return from Checkout confirm a
+  // payment when webhook delivery is delayed or never happens (a localhost
+  // server has no public URL Stripe can call). The verdict still comes from
+  // Stripe's API plus our stored amount — never from the redirect URL.
+  const latestAttempt = await findLatestAttempt(booking.id);
+  if (latestAttempt?.status === "Pending" && latestAttempt.stripeSessionId) {
+    try {
+      await finalizeCheckoutSession(latestAttempt.stripeSessionId);
+    } catch (error) {
+      // Stripe unreachable etc.: answer from MongoDB rather than fail the read;
+      // the next poll (or the webhook) gets another chance.
+      logger.warn(
+        `[payments] Could not reconcile session ${latestAttempt.stripeSessionId} for booking ${booking.id}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+    // The booking snapshot above predates the reconciliation — pick up the
+    // flip it may just have caused so the response is self-consistent.
+    const refreshed = await findBookingById(booking.id);
+    if (refreshed) booking.paymentStatus = refreshed.paymentStatus;
+  }
+
+  const paidTransaction = await findPaidTransaction(booking.id);
 
   let reason: PaymentBlockedReason = null;
   if (booking.paymentStatus === "Paid" || paidTransaction) {
     reason = "ALREADY_PAID";
   } else if (isPayableBookingStatus(booking.bookingStatus)) {
-    // Confirmed (manager accepted) through Completed: invoice is due.
+    // `Completed` — the manager delivered the service, so the invoice is due.
     reason = null;
   } else if (
     booking.bookingStatus === "Rejected" ||
@@ -309,8 +334,9 @@ export async function getBookingPaymentState(
   ) {
     reason = "BOOKING_NOT_ACTIVE";
   } else {
-    // Still Pending — the manager has not accepted the booking yet.
-    reason = "BOOKING_NOT_CONFIRMED";
+    // Pending / Confirmed / Preparation / In Progress — service not
+    // delivered yet, so nothing may be charged (Pay After Service Completion).
+    reason = "BOOKING_NOT_COMPLETED";
   }
 
   const canPay = reason === null;
@@ -463,16 +489,34 @@ export async function handleStripeWebhook(
       const intent = event.data.object;
       const paymentIntentId = typeof intent.id === "string" ? intent.id : undefined;
       if (paymentIntentId) {
+        // Stripe reports the decline on `last_payment_error` (not `last_error`).
         const lastError =
-          intent.last_error && typeof intent.last_error === "object"
-            ? (intent.last_error as { message?: unknown }).message
+          intent.last_payment_error && typeof intent.last_payment_error === "object"
+            ? (intent.last_payment_error as { message?: unknown }).message
             : undefined;
-        await markAttemptFailed(
-          { stripePaymentIntentId: paymentIntentId },
+        const reason =
           typeof lastError === "string" && lastError
             ? lastError.slice(0, 300)
-            : "Payment failed.",
+            : "Payment failed.";
+
+        // Primary key: the intent id is stored once a session has been
+        // finalised. It is NOT stored for a first-attempt decline, so fall
+        // back to the owning Checkout Session (metadata never reaches the PI).
+        const marked = await markAttemptFailed(
+          { stripePaymentIntentId: paymentIntentId },
+          reason,
         );
+        if (!marked) {
+          const sessionId = await findCheckoutSessionIdByPaymentIntent(paymentIntentId);
+          const retried = sessionId
+            ? await markAttemptFailed({ stripeSessionId: sessionId }, reason)
+            : false;
+          if (!retried) {
+            logger.warn(
+              `[payments] payment_intent.payment_failed matched no Pending attempt (intent=${paymentIntentId} session=${sessionId ?? "none"})`,
+            );
+          }
+        }
       }
       break;
     }

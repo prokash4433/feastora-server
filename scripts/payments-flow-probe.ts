@@ -5,15 +5,18 @@
  *
  * Run:  npx tsx scripts/payments-flow-probe.ts
  *
- * Verifies the parts of the pay-on-confirmation flow that do not need
+ * Verifies the parts of Pay-After-Service-Completion that do not need
  * Stripe credentials:
  *   1. ownership — a different customer cannot touch the booking
- *   2. eligibility — checkout refuses anything but an ACCEPTED booking
- *      (`Confirmed` … `Completed`); `Pending` answers BOOKING_NOT_CONFIRMED
+ *   2. eligibility — checkout refuses anything but `Completed`; `Pending`,
+ *      `Confirmed`, `Preparation` and `In Progress` answer
+ *      `BOOKING_NOT_COMPLETED` (nothing is charged before delivery)
  *   3. duplicate gate — an already-paid booking refuses a second charge
  *   4. server-side amount — the ledger row carries pricePerPerson × guests
- *   5. Stripe unconfigured — the flow reaches the Stripe step and answers
- *      503 PAYMENTS_NOT_CONFIGURED (never a silent success)
+ *   5. Stripe step — with no key the flow answers 503
+ *      PAYMENTS_NOT_CONFIGURED; with test keys in `.env` it creates a real
+ *      test-mode Checkout Session and hands back its hosted URL (never a
+ *      charge — nothing is paid until someone completes that page)
  *   6. payment state endpoint — canPay/reason reflect MongoDB, not the URL
  */
 import { ObjectId } from "mongodb";
@@ -25,6 +28,9 @@ import {
   initiateCheckout,
 } from "../src/modules/payments/payments.service.js";
 import { findPaymentBySessionId } from "../src/modules/payments/payments.repository.js";
+
+/** True when `.env` carries a Stripe key (the probe then uses the real API). */
+const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY);
 
 const BOOKINGS = "bookings";
 const PAYMENTS = "payments";
@@ -133,56 +139,83 @@ async function main(): Promise<void> {
       403,
     );
 
-    // 2. Eligibility: pay once the manager accepts the booking -----------
+    // 2. Eligibility: Pay After Service Completion -------------------------
     await expectError(
-      "Pending booking cannot be paid (manager has not accepted yet)",
+      "Pending booking cannot be paid (service not delivered)",
       () => initiateCheckout(owner, { bookingId: id }),
       409,
-      "BOOKING_NOT_CONFIRMED",
+      "BOOKING_NOT_COMPLETED",
     );
 
     let state = await getBookingPaymentState(owner, id);
     check(
       "state endpoint reports canPay=false while Pending",
-      state.canPay === false && state.reason === "BOOKING_NOT_CONFIRMED",
+      state.canPay === false && state.reason === "BOOKING_NOT_COMPLETED",
       `reason=${state.reason}`,
     );
 
-    // 3. Confirmed (manager accepted) → the invoice becomes payable ------
+    // 3. Confirmed (manager accepted) → STILL not payable -----------------
     await db
       .collection(BOOKINGS)
       .updateOne({ _id: bookingId }, { $set: { bookingStatus: "Confirmed" } });
 
-    state = await getBookingPaymentState(owner, id);
-    check(
-      "state endpoint reports canPay=true once the manager confirms",
-      state.canPay === true && state.reason === null,
-      `reason=${String(state.reason)}`,
+    await expectError(
+      "Confirmed booking cannot be paid (event not delivered yet)",
+      () => initiateCheckout(owner, { bookingId: id }),
+      409,
+      "BOOKING_NOT_COMPLETED",
     );
 
-    // 4. Completed → the flow runs to the Stripe step --------------------
+    state = await getBookingPaymentState(owner, id);
+    check(
+      "state endpoint keeps canPay=false while only Confirmed",
+      state.canPay === false && state.reason === "BOOKING_NOT_COMPLETED",
+      `reason=${state.reason}`,
+    );
+
+    // Same for the rest of the pre-delivery workflow.
+    for (const status of ["Preparation", "In Progress"]) {
+      await db
+        .collection(BOOKINGS)
+        .updateOne({ _id: bookingId }, { $set: { bookingStatus: status } });
+      await expectError(
+        `${status} booking still cannot be paid`,
+        () => initiateCheckout(owner, { bookingId: id }),
+        409,
+        "BOOKING_NOT_COMPLETED",
+      );
+    }
+
+    // 4. Completed → the Pay button unlocks and the flow runs to Stripe ----
     await db
       .collection(BOOKINGS)
       .updateOne({ _id: bookingId }, { $set: { bookingStatus: "Completed" } });
 
     state = await getBookingPaymentState(owner, id);
     check(
-      "state endpoint still reports canPay=true once Completed",
+      "state endpoint reports canPay=true once Completed",
       state.canPay === true && state.reason === null,
       `reason=${String(state.reason)}`,
     );
 
-    // A configured key would hit the live Stripe API from this script, so
-    // the Stripe step is only exercised when no key is present. Downstream
-    // ledger checks need the attempt row that step writes — they are skipped
-    // (not failed) when the step itself is skipped.
-    let ledgerRowAvailable = false;
-    if (process.env.STRIPE_SECRET_KEY) {
-      console.log(
-        "  SKIP  Stripe-configured branch: STRIPE_SECRET_KEY is set, so the " +
-          "checkout call would hit the live Stripe API — not run by this probe. " +
-          "Ledger-row checks are skipped with it.",
+    // The Stripe step. Unconfigured → a clear 503 (never a silent success);
+    // configured with test keys → a REAL test-mode Checkout Session, whose
+    // hosted URL this probe prints. Either way an attempt row is written
+    // first, and that row is what the ledger checks below inspect.
+    const expectedAttemptStatus = stripeConfigured ? "Pending" : "Failed";
+    if (stripeConfigured) {
+      const checkout = await initiateCheckout(owner, { bookingId: id });
+      check(
+        "checkout returns Stripe's hosted payment page URL",
+        /^https:\/\/checkout\.stripe\.com\//.test(checkout.url),
+        checkout.url.slice(0, 70),
       );
+      check(
+        "checkout reports the server-computed amount and currency",
+        checkout.amount === TOTAL && checkout.currency === "BDT",
+        `amount=${checkout.amount} ${checkout.currency}`,
+      );
+      console.log(`  INFO  test-mode checkout URL: ${checkout.url}`);
     } else {
       await expectError(
         "checkout reaches Stripe and answers 503 PAYMENTS_NOT_CONFIGURED",
@@ -190,10 +223,9 @@ async function main(): Promise<void> {
         503,
         "PAYMENTS_NOT_CONFIGURED",
       );
-      ledgerRowAvailable = true;
     }
 
-    if (ledgerRowAvailable) {
+    {
       // The ledger row must exist with the SERVER-computed amount.
       const attempt = await db
         .collection(PAYMENTS)
@@ -230,8 +262,8 @@ async function main(): Promise<void> {
         `currency=${String(row?.currency)}`,
       );
       check(
-        "failed Stripe call leaves the attempt Failed (not Pending)",
-        row?.status === "Failed",
+        `attempt row is ${expectedAttemptStatus} after the Stripe step`,
+        row?.status === expectedAttemptStatus,
         `status=${String(row?.status)}`,
       );
       check(
@@ -245,22 +277,16 @@ async function main(): Promise<void> {
         row?.guestCount === GUESTS && row?.pricePerPerson === PRICE_PER_PERSON,
         `guestCount=${String(row?.guestCount)} pricePerPerson=${String(row?.pricePerPerson)}`,
       );
-    } else {
-      console.log("  SKIP  ledger-row checks (the Stripe step was not run)");
     }
 
     // 5. Duplicate gate: mark Paid as if the webhook had verified it ------
     await db
       .collection(BOOKINGS)
       .updateOne({ _id: bookingId }, { $set: { paymentStatus: "Paid" } });
-    if (ledgerRowAvailable) {
-      await db
-        .collection(PAYMENTS)
-        .updateOne(
-          { bookingId: id, status: "Failed" },
-          { $set: { status: "Paid", paidAt: new Date() } },
-        );
-    }
+    await db.collection(PAYMENTS).updateOne(
+      { bookingId: id, status: { $in: ["Pending", "Failed"] } },
+      { $set: { status: "Paid", paidAt: new Date() } },
+    );
 
     await expectError(
       "already-paid booking refuses a second checkout",
@@ -275,15 +301,11 @@ async function main(): Promise<void> {
       state.canPay === false && state.reason === "ALREADY_PAID",
       `reason=${state.reason}`,
     );
-    if (ledgerRowAvailable) {
-      check(
-        "state endpoint returns the paid transaction",
-        state.payment?.status === "Paid",
-        `payment=${String(state.payment?.status)}`,
-      );
-    } else {
-      console.log("  SKIP  paid-transaction check (no ledger row was written)");
-    }
+    check(
+      "state endpoint returns the paid transaction",
+      state.payment?.status === "Paid",
+      `payment=${String(state.payment?.status)}`,
+    );
 
     // 6. Unknown booking -------------------------------------------------
     await expectError(

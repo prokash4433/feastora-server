@@ -192,19 +192,20 @@ describe("server-side booking status validation", () => {
 });
 
 describe("Awaiting Payment derivation (FR-085)", () => {
-  it("flags an accepted booking that was never paid", async () => {
+  it("flags a completed booking that was never paid", async () => {
     const { isAwaitingPayment } = await import(
       "../../src/modules/admin/admin.repository.js"
     );
-    // Payment unlocks when the manager accepts — so every payable state
-    // (Confirmed … Completed) is "awaiting payment" until it is Paid.
-    assert.equal(isAwaitingPayment("Confirmed", "Unpaid"), true);
-    assert.equal(isAwaitingPayment("Preparation", "Unpaid"), true);
-    assert.equal(isAwaitingPayment("In Progress", "Unpaid"), true);
+    // Pay After Service Completion: only a `Completed` booking has a due
+    // invoice. Everything before delivery is "not payable yet", so it must
+    // NOT be reported as awaiting payment.
     assert.equal(isAwaitingPayment("Completed", "Unpaid"), true);
     assert.equal(isAwaitingPayment("Completed", "Pending"), true);
     assert.equal(isAwaitingPayment("Completed", "Failed"), true);
     assert.equal(isAwaitingPayment("Completed", "Refunded"), true);
+    assert.equal(isAwaitingPayment("Confirmed", "Unpaid"), false);
+    assert.equal(isAwaitingPayment("Preparation", "Unpaid"), false);
+    assert.equal(isAwaitingPayment("In Progress", "Unpaid"), false);
   });
 
   it("does not flag a settled or still-open booking", async () => {

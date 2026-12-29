@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import { env } from "../../config/env.js";
 import { AppError } from "../../utils/app-error.js";
+import { logger } from "../../utils/logger.js";
 
 export interface StripeCheckoutSessionResult {
   id: string;
@@ -71,12 +72,49 @@ function requireWebhookSecret(): string {
 /**
  * Translate a Stripe SDK failure into the API's error envelope.
  *
- * The SDK's own message is safe to surface (it never contains credentials);
- * network-level failures and 5xx answers are re-labelled so a provider
- * outage never leaks internals to the client.
+ * Two classes of failure are separated deliberately:
+ *   - **Configuration** problems (bad key, restricted key without the
+ *     needed permission) are the operator's to fix, never the caller's, so
+ *     they answer 5xx with an actionable, secret-free message instead of a
+ *     misleading 400.
+ *   - **Request** problems keep Stripe's own message (the SDK never echoes
+ *     credentials in it); network failures and 5xx answers are re-labelled
+ *     so a provider outage never leaks internals to the client.
  */
 function mapStripeError(error: unknown): never {
-  const { StripeError, StripeConnectionError, StripeRateLimitError } = Stripe.errors;
+  const {
+    StripeError,
+    StripeConnectionError,
+    StripeRateLimitError,
+    StripeAuthenticationError,
+    StripePermissionError,
+  } = Stripe.errors;
+
+  // `rk_test_…` restricted keys (or a revoked/typo'd `sk_test_…`) reach this
+  // branch: Stripe answers 401/403 because the key cannot create Checkout
+  // Sessions. Surface it as a server misconfiguration, not a client error.
+  if (error instanceof StripeAuthenticationError) {
+    logger.error(
+      `[stripe] Authentication failed — STRIPE_SECRET_KEY is missing, malformed or revoked: ${error.message}`,
+    );
+    throw new AppError(
+      500,
+      "Payment is not configured correctly on the server (Stripe rejected the API key).",
+      "STRIPE_NOT_CONFIGURED",
+    );
+  }
+  if (error instanceof StripePermissionError) {
+    logger.error(
+      `[stripe] Permission denied — the key lacks Stripe Checkout permission: ${error.message}. ` +
+        "Replace STRIPE_SECRET_KEY with a Standard secret key (sk_test_… / sk_live_…), not a restricted one (rk_test_…).",
+    );
+    throw new AppError(
+      500,
+      "Payment is not configured correctly on the server (the Stripe API key lacks permission to create checkout sessions).",
+      "STRIPE_PERMISSION_DENIED",
+    );
+  }
+
   if (error instanceof StripeConnectionError) {
     throw new AppError(
       502,
@@ -101,6 +139,7 @@ function mapStripeError(error: unknown): never {
     }
     // The SDK's own message is safe to surface (Stripe never echoes
     // credentials in it); the raw response body is not forwarded.
+    logger.warn(`[stripe] Request rejected (${error.statusCode ?? 400}): ${error.message}`);
     throw new AppError(400, error.message, "STRIPE_ERROR");
   }
   // Unknown/non-Stripe failure: never leak the underlying object.
@@ -258,6 +297,34 @@ export async function retrieveStripeCheckoutSession(
       metadata: (session.metadata ?? {}) as Record<string, string>,
     };
   } catch (error) {
+    mapStripeError(error);
+  }
+}
+
+/**
+ * Resolve the Checkout Session that owns a PaymentIntent.
+ *
+ * Checkout does NOT copy session metadata onto the PaymentIntent it creates,
+ * so a `payment_intent.payment_failed` event carries no booking/transaction
+ * reference of its own. Stripe's list endpoint is the supported way to walk
+ * back from the intent to the session our ledger is keyed on.
+ *
+ * Returns `null` when no session owns the intent (never happens for Checkout
+ * flows, but a non-Stripe PI must not crash the webhook).
+ */
+export async function findCheckoutSessionIdByPaymentIntent(
+  paymentIntentId: string,
+): Promise<string | null> {
+  try {
+    const sessions = await getStripe().checkout.sessions.list({
+      payment_intent: paymentIntentId,
+      limit: 1,
+    });
+    return sessions.data[0]?.id ?? null;
+  } catch (error) {
+    // Transient Stripe/network failures propagate (the webhook answers 5xx
+    // and Stripe retries); a genuine "no session" answer is not an error.
+    if (error instanceof Stripe.errors.StripeInvalidRequestError) return null;
     mapStripeError(error);
   }
 }
