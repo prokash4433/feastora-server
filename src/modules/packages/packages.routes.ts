@@ -5,6 +5,7 @@ import { notImplemented } from "../../utils/not-implemented.js";
 import {
   createManagerPackageHandler,
   deleteManagerPackageHandler,
+  getManagerPackageByIdHandler,
   getPackageByIdHandler,
   getPackageFacetsHandler,
   getPackageMenuItemsHandler,
@@ -30,6 +31,14 @@ packagesRouter.get("/packages/:id/save-status", requireAuth, getPackageSaveStatu
 packagesRouter.post("/packages/:id/save", requireAuth, savePackageHandler);
 packagesRouter.delete("/packages/:id/save", requireAuth, unsavePackageHandler);
 packagesRouter.get("/packages/:id", getPackageByIdHandler);
+// Package deletion (FR-063): manager/admin only, owner-checked in the
+// service, booking-safe (archives instead of deleting when bookings exist).
+packagesRouter.delete(
+  "/packages/:id",
+  requireAuth,
+  requireRole("manager", "admin"),
+  deleteManagerPackageHandler,
+);
 
 // Manager CRUD with inline menu items (FR-061–FR-063)
 packagesRouter.get(
@@ -37,6 +46,12 @@ packagesRouter.get(
   requireAuth,
   requireRole("manager", "admin"),
   listManagerPackagesHandler,
+);
+packagesRouter.get(
+  "/manager/packages/:id",
+  requireAuth,
+  requireRole("manager", "admin"),
+  getManagerPackageByIdHandler,
 );
 packagesRouter.post(
   "/manager/packages",

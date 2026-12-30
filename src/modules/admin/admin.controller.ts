@@ -112,13 +112,21 @@ export async function updateCustomerHandler(req: Request, res: Response) {
 
 export async function changeCustomerRoleHandler(req: Request, res: Response) {
   const body = updateRoleSchema.parse(req.body);
-  const data = await adminService.changeCustomerRole(paramId(req), body.role, req.user!.id);
+  const data = await adminService.changeCustomerRole(
+    paramId(req),
+    body.role,
+    req.user!.id,
+  );
   sendSuccess(res, data, "User role updated");
 }
 
 export async function updateCustomerStatusHandler(req: Request, res: Response) {
   const body = updateStatusSchema.parse(req.body);
-  const data = await adminService.updateCustomerStatus(paramId(req), body.status, req.user!.id);
+  const data = await adminService.updateCustomerStatus(
+    paramId(req),
+    body.status,
+    req.user!.id,
+  );
   sendSuccess(res, data, "User status updated");
 }
 
@@ -152,8 +160,14 @@ export async function updatePackageVisibilityHandler(req: Request, res: Response
 }
 
 export async function deletePackageHandler(req: Request, res: Response) {
-  const data = await adminService.deletePackage(paramId(req));
-  sendSuccess(res, data, "Package deleted");
+  const data = await adminService.deletePackage(paramId(req), req.user!.id);
+  sendSuccess(
+    res,
+    data,
+    data.archived
+      ? `Package archived — ${data.bookingCount} existing booking(s) preserved.`
+      : "Package deleted",
+  );
 }
 
 // Categories
@@ -182,7 +196,9 @@ export async function updateCategoryHandler(req: Request, res: Response) {
 
 export async function updateCategoryStatusHandler(req: Request, res: Response) {
   const body = updateCategoryStatusSchema.parse(req.body);
-  const data = await adminService.updateCategory(paramId(req), { isActive: body.isActive });
+  const data = await adminService.updateCategory(paramId(req), {
+    isActive: body.isActive,
+  });
   sendSuccess(res, data, "Category status updated");
 }
 

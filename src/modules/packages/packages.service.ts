@@ -120,12 +120,12 @@ export function unsavePackageForUser(
   return unsavePackage(userId, packageId);
 }
 
-
-import { ObjectId } from "mongodb";
+import { ObjectId, type Document } from "mongodb";
 import {
   createManagerPackage,
   deleteOrArchiveManagerPackage,
   findCategoryIdByNameOrSlug,
+  findManagerPackageById,
   findManagerPackages,
   findPackageRawById,
   updateManagerPackage,
@@ -146,16 +146,31 @@ export async function listManagerPackages(
 
 /**
  * Ownership comparisons must not depend on how `managerId` was stored:
- * seeded documents hold an ObjectId, manager-created ones a string.
+ * seeded documents hold an ObjectId, manager-created ones a string, and the
+ * authenticated id always arrives as the Better Auth `sub` string. Both sides
+ * are normalised to a trimmed string (with ObjectId equality as a fallback)
+ * so `ObjectId("6b…")` and `"6b…"` are recognised as the same account.
  */
 function isOwner(managerId: string, rawOwnerId: unknown): boolean {
-  return (
+  const expected = typeof managerId === "string" ? managerId.trim() : "";
+  if (!expected) return false;
+
+  const owner =
     typeof rawOwnerId === "string"
-      ? rawOwnerId
+      ? rawOwnerId.trim()
       : rawOwnerId instanceof ObjectId
         ? rawOwnerId.toString()
-        : ""
-  ) === managerId;
+        : "";
+  if (!owner) return false;
+  if (owner === expected) return true;
+
+  // Same id written in a different but equivalent form (e.g. an ObjectId
+  // stored with different casing) — compare as ObjectIds when possible.
+  return (
+    ObjectId.isValid(owner) &&
+    ObjectId.isValid(expected) &&
+    new ObjectId(owner).equals(new ObjectId(expected))
+  );
 }
 
 export async function createPackageForManager(
@@ -180,12 +195,16 @@ export async function createPackageForManager(
   return createManagerPackage(managerId, { ...input, categoryId });
 }
 
-export async function updatePackageForManager(
+/**
+ * Shared gate for every manager write (and the manager-scoped read):
+ * the package must exist AND belong to the caller — an admin may manage any
+ * package, a manager only their own (FR-061/FR-063, doc §4).
+ */
+async function assertCanManagePackage(
   managerId: string,
   role: string,
   packageId: string,
-  input: UpdatePackageInput,
-): Promise<ManagerPackageRecord> {
+): Promise<Document> {
   const existing = await findPackageRawById(packageId);
   if (!existing) {
     throw AppError.notFound("Package not found.", "PACKAGE_NOT_FOUND");
@@ -193,6 +212,30 @@ export async function updatePackageForManager(
   if (role !== "admin" && !isOwner(managerId, existing.managerId)) {
     throw AppError.forbidden("You do not own this package.");
   }
+  return existing;
+}
+
+/** Manager-scoped package read for the edit form (archived ones included). */
+export async function getPackageForManager(
+  managerId: string,
+  role: string,
+  packageId: string,
+): Promise<ManagerPackageRecord> {
+  await assertCanManagePackage(managerId, role, packageId);
+  const record = await findManagerPackageById(packageId);
+  if (!record) {
+    throw AppError.notFound("Package not found.", "PACKAGE_NOT_FOUND");
+  }
+  return record;
+}
+
+export async function updatePackageForManager(
+  managerId: string,
+  role: string,
+  packageId: string,
+  input: UpdatePackageInput,
+): Promise<ManagerPackageRecord> {
+  const existing = await assertCanManagePackage(managerId, role, packageId);
 
   const minGuests =
     typeof input.minGuests === "number"
@@ -236,13 +279,7 @@ export async function deletePackageForManager(
   managerId: string,
   role: string,
   packageId: string,
-): Promise<{ deleted: boolean; archived: boolean }> {
-  const existing = await findPackageRawById(packageId);
-  if (!existing) {
-    throw AppError.notFound("Package not found.", "PACKAGE_NOT_FOUND");
-  }
-  if (role !== "admin" && !isOwner(managerId, existing.managerId)) {
-    throw AppError.forbidden("You do not own this package.");
-  }
+): Promise<{ deleted: boolean; archived: boolean; bookingCount: number }> {
+  await assertCanManagePackage(managerId, role, packageId);
   return deleteOrArchiveManagerPackage(packageId);
 }

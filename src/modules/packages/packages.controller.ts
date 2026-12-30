@@ -66,10 +66,10 @@ export const unsavePackageHandler: RequestHandler = asyncHandler(async (req, res
   sendSuccess(res, result, "Package removed from saved");
 });
 
-
 import {
   createPackageForManager,
   deletePackageForManager,
+  getPackageForManager,
   listManagerPackages,
   updatePackageForManager,
 } from "./packages.service.js";
@@ -113,8 +113,19 @@ export const deleteManagerPackageHandler: RequestHandler = asyncHandler(
     const { id } = packageIdParamSchema.parse(req.params);
     const result = await deletePackageForManager(req.user.id, req.user.role, id);
     const message = result.archived
-      ? "Package archived (existing bookings preserved)."
+      ? `Package archived — ${result.bookingCount} existing booking${
+          result.bookingCount === 1 ? "" : "s"
+        } preserved.`
       : "Package deleted successfully.";
     sendSuccess(res, result, message);
+  },
+);
+
+export const getManagerPackageByIdHandler: RequestHandler = asyncHandler(
+  async (req, res) => {
+    if (!req.user) throw AppError.unauthorized();
+    const { id } = packageIdParamSchema.parse(req.params);
+    const pkg = await getPackageForManager(req.user.id, req.user.role, id);
+    sendSuccess(res, pkg, "OK");
   },
 );

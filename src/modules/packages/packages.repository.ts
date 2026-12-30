@@ -183,6 +183,8 @@ interface PackageMenuItemDoc extends Document {
   itemOrder: number;
   image?: string;
   tags?: string[];
+  isVegetarian?: boolean;
+  isSpicy?: boolean;
   createdAt?: Date;
 }
 
@@ -340,9 +342,7 @@ export async function findById(id: string): Promise<PackageDetail | null> {
   if (!doc) return null;
 
   const [category, menuCounts] = await Promise.all([
-    db
-      .collection<CategoryDoc>(CATEGORIES_COLLECTION)
-      .findOne({ _id: doc.categoryId }),
+    db.collection<CategoryDoc>(CATEGORIES_COLLECTION).findOne({ _id: doc.categoryId }),
     db
       .collection<PackageMenuItemDoc>(PACKAGE_MENU_ITEMS_COLLECTION)
       .aggregate<{ _id: MenuCourse; count: number }>([
@@ -405,7 +405,10 @@ export async function findMenuItemsByPackageId(
 ): Promise<PackageMenuItemsResult | null> {
   const pkg = await db
     .collection<PackageDoc>(PACKAGES_COLLECTION)
-    .findOne({ _id: new ObjectId(packageId), ...publicScope() }, { projection: { _id: 1 } });
+    .findOne(
+      { _id: new ObjectId(packageId), ...publicScope() },
+      { projection: { _id: 1 } },
+    );
   if (!pkg) return null;
 
   const collection = db.collection<PackageMenuItemDoc>(PACKAGE_MENU_ITEMS_COLLECTION);
@@ -453,10 +456,7 @@ export async function isPackageSaved(
 ): Promise<boolean> {
   const existing = await db
     .collection<SavedPackageDoc>(SAVED_PACKAGES_COLLECTION)
-    .findOne(
-      { userId, packageId: new ObjectId(packageId) },
-      { projection: { _id: 1 } },
-    );
+    .findOne({ userId, packageId: new ObjectId(packageId) }, { projection: { _id: 1 } });
   return existing !== null;
 }
 
@@ -529,7 +529,10 @@ export async function findFacets(): Promise<CatalogFacets> {
         .toArray(),
       collection.countDocuments(scope),
       collection.countDocuments({ ...scope, isAvailable: { $ne: false } }),
-      db.collection<CategoryDoc>(CATEGORIES_COLLECTION).find({ isActive: true }).toArray(),
+      db
+        .collection<CategoryDoc>(CATEGORIES_COLLECTION)
+        .find({ isActive: true })
+        .toArray(),
     ]);
 
   const countByCategory = new Map(
@@ -564,7 +567,6 @@ export async function findFacets(): Promise<CatalogFacets> {
   };
 }
 
-
 export interface ManagerPackageRecord {
   id: string;
   managerId: string;
@@ -582,6 +584,7 @@ export interface ManagerPackageRecord {
     name: string;
     course: string;
     description?: string;
+    image?: string;
     dietaryTags?: string[];
     isVegetarian?: boolean;
     isSpicy?: boolean;
@@ -589,38 +592,51 @@ export interface ManagerPackageRecord {
   cuisineTypes: string[];
   isAvailable: boolean;
   isActive: boolean;
+  /** Free-form note shown on the package detail page. */
+  additionalInfo: string;
+  /**
+   * `visible` while the package can be booked; `hidden` once it has been
+   * archived because bookings reference it (FR-063).
+   */
+  visibility: "visible" | "hidden";
   createdAt: string;
   updatedAt: string;
 }
 
-function toManagerPackageRecord(doc: Document): ManagerPackageRecord {
+function toManagerPackageRecord(
+  doc: Document,
+  categoryName?: string,
+  menuItemsOverride?: ManagerPackageRecord["menuItems"],
+): ManagerPackageRecord {
   const images = Array.isArray(doc.images)
     ? doc.images.filter((img): img is string => typeof img === "string")
     : [];
-  const imageUrl =
-    typeof doc.imageUrl === "string"
-      ? doc.imageUrl
-      : images[0] ?? null;
+  const imageUrl = typeof doc.imageUrl === "string" ? doc.imageUrl : (images[0] ?? null);
 
-  const menuItems = Array.isArray(doc.menuItems)
-    ? doc.menuItems.map((item: Record<string, unknown>, index: number) => ({
-        id: typeof item.id === "string" && item.id ? item.id : `item-${index + 1}`,
-        name: typeof item.name === "string" ? item.name : "",
-        course: typeof item.course === "string" ? item.course : "Main Course",
-        ...(typeof item.description === "string" ? { description: item.description } : {}),
-        ...(Array.isArray(item.dietaryTags)
-          ? {
-              dietaryTags: item.dietaryTags.filter(
-                (t): t is string => typeof t === "string",
-              ),
-            }
-          : {}),
-        ...(typeof item.isVegetarian === "boolean"
-          ? { isVegetarian: item.isVegetarian }
-          : {}),
-        ...(typeof item.isSpicy === "boolean" ? { isSpicy: item.isSpicy } : {}),
-      }))
-    : [];
+  const menuItems = menuItemsOverride
+    ? menuItemsOverride
+    : Array.isArray(doc.menuItems)
+      ? doc.menuItems.map((item: Record<string, unknown>, index: number) => ({
+          id: typeof item.id === "string" && item.id ? item.id : `item-${index + 1}`,
+          name: typeof item.name === "string" ? item.name : "",
+          course: typeof item.course === "string" ? item.course : "Main Course",
+          ...(typeof item.description === "string"
+            ? { description: item.description }
+            : {}),
+          ...(typeof item.image === "string" && item.image ? { image: item.image } : {}),
+          ...(Array.isArray(item.dietaryTags)
+            ? {
+                dietaryTags: item.dietaryTags.filter(
+                  (t): t is string => typeof t === "string",
+                ),
+              }
+            : {}),
+          ...(typeof item.isVegetarian === "boolean"
+            ? { isVegetarian: item.isVegetarian }
+            : {}),
+          ...(typeof item.isSpicy === "boolean" ? { isSpicy: item.isSpicy } : {}),
+        }))
+      : [];
 
   return {
     id: doc._id instanceof ObjectId ? doc._id.toString() : String(doc._id),
@@ -640,7 +656,12 @@ function toManagerPackageRecord(doc: Document): ManagerPackageRecord {
           ? doc.name
           : "",
     description: typeof doc.description === "string" ? doc.description : "",
-    category: typeof doc.category === "string" ? doc.category : "",
+    // Manager CRUD stores a free-form `category`; seeded documents only carry
+    // `categoryId`, so callers may pass the resolved display name instead.
+    category:
+      typeof doc.category === "string" && doc.category
+        ? doc.category
+        : (categoryName ?? ""),
     servingStyle: typeof doc.servingStyle === "string" ? doc.servingStyle : "Buffet",
     pricePerGuest:
       typeof doc.pricePerGuest === "number"
@@ -665,6 +686,8 @@ function toManagerPackageRecord(doc: Document): ManagerPackageRecord {
       : [],
     isAvailable: doc.isAvailable !== false,
     isActive: doc.isActive !== false,
+    additionalInfo: typeof doc.additionalInfo === "string" ? doc.additionalInfo : "",
+    visibility: doc.visibility === "hidden" ? "hidden" : "visible",
     createdAt:
       doc.createdAt instanceof Date
         ? doc.createdAt.toISOString()
@@ -674,6 +697,82 @@ function toManagerPackageRecord(doc: Document): ManagerPackageRecord {
         ? doc.updatedAt.toISOString()
         : new Date().toISOString(),
   };
+}
+
+/** Map of `categoryId` → display name for a batch of package documents. */
+async function resolveCategoryNames(docs: Document[]): Promise<Map<string, string>> {
+  const ids = [
+    ...new Set(
+      docs
+        .map((doc) => String(doc.categoryId ?? ""))
+        .filter((id) => ObjectId.isValid(id)),
+    ),
+  ];
+  if (ids.length === 0) return new Map();
+
+  const categories = await db
+    .collection<CategoryDoc>(CATEGORIES_COLLECTION)
+    .find({ _id: { $in: ids.map((id) => new ObjectId(id)) } })
+    .toArray();
+  return new Map(categories.map((category) => [category._id.toString(), category.name]));
+}
+
+/**
+ * Menu items of one package in the shape the manager edit form consumes.
+ *
+ * Seeded packages keep their menu ONLY in the dedicated
+ * `package_menu_items` collection, while manager-created ones also embed a
+ * copy on the package document — read the dedicated collection first and
+ * fall back to the embedded array so neither shape loses its menu.
+ */
+async function loadManagerMenuItems(
+  doc: Document,
+): Promise<ManagerPackageRecord["menuItems"]> {
+  const items = await db
+    .collection<PackageMenuItemDoc>(PACKAGE_MENU_ITEMS_COLLECTION)
+    .find({ packageId: doc._id })
+    .sort({ courseOrder: 1, itemOrder: 1, _id: 1 })
+    .toArray();
+
+  if (items.length > 0) {
+    return items.map((item) => ({
+      id: item._id.toString(),
+      name: item.name,
+      course: item.course,
+      ...(typeof item.description === "string" ? { description: item.description } : {}),
+      ...(item.image ? { image: item.image } : {}),
+      ...(Array.isArray(item.tags) ? { dietaryTags: item.tags } : {}),
+      ...(typeof item.isVegetarian === "boolean"
+        ? { isVegetarian: item.isVegetarian }
+        : {}),
+      ...(typeof item.isSpicy === "boolean" ? { isSpicy: item.isSpicy } : {}),
+    }));
+  }
+  return toManagerPackageRecord(doc).menuItems;
+}
+
+/**
+ * One package for the manager edit form: the raw document (any visibility —
+ * an archived package must stay editable) plus its resolved category name
+ * and its full menu.
+ */
+export async function findManagerPackageById(
+  id: string,
+): Promise<ManagerPackageRecord | null> {
+  if (!ObjectId.isValid(id)) return null;
+  const doc = await db.collection("packages").findOne({ _id: new ObjectId(id) });
+  if (!doc) return null;
+
+  const [categoryNames, menuItems] = await Promise.all([
+    resolveCategoryNames([doc]),
+    loadManagerMenuItems(doc),
+  ]);
+
+  return toManagerPackageRecord(
+    doc,
+    categoryNames.get(String(doc.categoryId ?? "")),
+    menuItems,
+  );
 }
 
 export async function findManagerPackages(
@@ -740,8 +839,14 @@ export async function findManagerPackages(
     db.collection("packages").countDocuments(query),
   ]);
 
+  // Seeded documents carry only `categoryId` — resolve the display names so
+  // the manager list can show a category tag like the create form does.
+  const categoryNames = await resolveCategoryNames(docs);
+
   return {
-    items: docs.map(toManagerPackageRecord),
+    items: docs.map((doc) =>
+      toManagerPackageRecord(doc, categoryNames.get(String(doc.categoryId ?? ""))),
+    ),
     pagination: {
       page: filters.page,
       limit: filters.limit,
@@ -835,7 +940,7 @@ export async function createManagerPackage(
   const imageUrl =
     typeof input.imageUrl === "string" && input.imageUrl
       ? input.imageUrl
-      : images[0] ?? null;
+      : (images[0] ?? null);
 
   // `title` (manager CRUD) is stored as `name` too, which is what every
   // public read path and the booking snapshot use.
@@ -846,8 +951,7 @@ export async function createManagerPackage(
     name: title,
     managerId,
     categoryId: input.categoryId,
-    pricePerPerson:
-      typeof input.pricePerGuest === "number" ? input.pricePerGuest : 0,
+    pricePerPerson: typeof input.pricePerGuest === "number" ? input.pricePerGuest : 0,
     minGuestCount: typeof input.minGuests === "number" ? input.minGuests : 10,
     currency: "BDT",
     imageUrl,
@@ -884,16 +988,16 @@ export async function updateManagerPackage(
     $set.minGuestCount = input.minGuests;
   }
   if (Array.isArray(input.images) && input.imageUrl === undefined) {
-    $set.imageUrl = (input.images as string[])[0] ?? null;
+    const first = (input.images as string[])[0] ?? null;
+    $set.imageUrl = first;
+    // The public card and gallery read `image` — keep it in lockstep so an
+    // image edit is visible on /packages and on the manager list alike.
+    $set.image = first;
   }
 
   const updated = await db
     .collection("packages")
-    .findOneAndUpdate(
-      { _id: new ObjectId(id) },
-      { $set },
-      { returnDocument: "after" },
-    );
+    .findOneAndUpdate({ _id: new ObjectId(id) }, { $set }, { returnDocument: "after" });
   if (!updated) return null;
 
   // Mirror inline menuItems into the collection the public menu endpoints read.
@@ -903,11 +1007,24 @@ export async function updateManagerPackage(
   return toManagerPackageRecord(updated);
 }
 
+/**
+ * Booking-safe package deletion (FR-063).
+ *
+ * A package referenced by at least one booking is NEVER removed: bookings
+ * only store a `packageId` pointer plus their own `packageSnapshot`, so the
+ * document is archived instead (hidden from the public catalogue and from
+ * `GET /packages/:id`, therefore also from new bookings) while every
+ * historical booking keeps resolving to a real package.
+ *
+ * A package with no bookings is removed together with the child documents
+ * that exist only to serve it (menu items, saves). Bookings are never
+ * touched on either path.
+ */
 export async function deleteOrArchiveManagerPackage(
   id: string,
-): Promise<{ deleted: boolean; archived: boolean }> {
+): Promise<{ deleted: boolean; archived: boolean; bookingCount: number }> {
   if (!ObjectId.isValid(id)) {
-    return { deleted: false, archived: false };
+    return { deleted: false, archived: false, bookingCount: 0 };
   }
 
   // Bookings store packageId as an ObjectId (see createBooking) — counting
@@ -928,15 +1045,20 @@ export async function deleteOrArchiveManagerPackage(
           isActive: false,
           isAvailable: false,
           visibility: "hidden",
+          deletedAt: new Date(),
           updatedAt: new Date(),
         },
       },
     );
-    return { deleted: false, archived: true };
+    return { deleted: false, archived: true, bookingCount: bookingsCount };
   }
 
-  const result = await db
-    .collection("packages")
-    .deleteOne({ _id: packageObjectId });
-  return { deleted: result.deletedCount === 1, archived: false };
+  const [result] = await Promise.all([
+    db.collection("packages").deleteOne({ _id: packageObjectId }),
+    db
+      .collection(PACKAGE_MENU_ITEMS_COLLECTION)
+      .deleteMany({ packageId: packageObjectId }),
+    db.collection(SAVED_PACKAGES_COLLECTION).deleteMany({ packageId: packageObjectId }),
+  ]);
+  return { deleted: result.deletedCount === 1, archived: false, bookingCount: 0 };
 }

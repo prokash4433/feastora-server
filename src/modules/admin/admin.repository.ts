@@ -734,13 +734,6 @@ export async function updatePackageAdmin(id: string, updates: Record<string, unk
     );
 }
 
-export async function deletePackageAdmin(id: string) {
-  const oid = toObjectId(id);
-  if (!oid) return false;
-  const res = await db.collection(PACKAGES).deleteOne({ _id: oid });
-  return res.deletedCount > 0;
-}
-
 // ============================================================================
 // Categories
 // ============================================================================
@@ -852,12 +845,10 @@ export async function updateCategoryAdmin(id: string, updates: Record<string, un
   const oid = toObjectId(id);
   if (!oid) return null;
   if (typeof updates.name === "string") {
-    const dup = await db
-      .collection(CATEGORIES)
-      .findOne({
-        _id: { $ne: oid },
-        name: new RegExp(`^${escapeRegex(updates.name)}$`, "i"),
-      });
+    const dup = await db.collection(CATEGORIES).findOne({
+      _id: { $ne: oid },
+      name: new RegExp(`^${escapeRegex(updates.name)}$`, "i"),
+    });
     if (dup) return { conflict: true as const };
     updates.slug = slugify(updates.name);
   }

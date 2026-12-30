@@ -1,4 +1,5 @@
 import { AppError } from "../../utils/app-error.js";
+import { deletePackageForManager } from "../packages/packages.service.js";
 import * as repo from "./admin.repository.js";
 
 // ============================================================================
@@ -6,9 +7,12 @@ import * as repo from "./admin.repository.js";
 // ============================================================================
 
 export const getDashboardStats = (range: repo.DateRange) => repo.getDashboardStats(range);
-export const getRevenueAnalytics = (range: repo.DateRange) => repo.getRevenueAnalytics(range);
-export const getBookingAnalytics = (range: repo.DateRange) => repo.getBookingAnalytics(range);
-export const getUserGrowthAnalytics = (range: repo.DateRange) => repo.getUserGrowthAnalytics(range);
+export const getRevenueAnalytics = (range: repo.DateRange) =>
+  repo.getRevenueAnalytics(range);
+export const getBookingAnalytics = (range: repo.DateRange) =>
+  repo.getBookingAnalytics(range);
+export const getUserGrowthAnalytics = (range: repo.DateRange) =>
+  repo.getUserGrowthAnalytics(range);
 export const getRecentActivities = () => repo.getRecentActivities();
 
 // ============================================================================
@@ -24,7 +28,9 @@ export async function getManagerDetail(id: string) {
   return user;
 }
 
-export async function createManager(data: Parameters<typeof repo.createManagerRecord>[0]) {
+export async function createManager(
+  data: Parameters<typeof repo.createManagerRecord>[0],
+) {
   const res = await repo.createManagerRecord(data);
   if (res.conflict) {
     throw new AppError(409, "EMAIL_EXISTS", "A user with this email already exists");
@@ -91,7 +97,11 @@ export async function changeCustomerRole(
       );
     }
     if (target.id === actorId) {
-      throw new AppError(409, "SELF_DEMOTION_GUARD", "Cannot demote your own admin account");
+      throw new AppError(
+        409,
+        "SELF_DEMOTION_GUARD",
+        "Cannot demote your own admin account",
+      );
     }
   }
 
@@ -117,7 +127,11 @@ export async function updateCustomerStatus(
       );
     }
     if (target.id === actorId) {
-      throw new AppError(409, "SELF_SUSPEND_GUARD", "Cannot suspend your own admin account");
+      throw new AppError(
+        409,
+        "SELF_SUSPEND_GUARD",
+        "Cannot suspend your own admin account",
+      );
     }
   }
 
@@ -138,7 +152,11 @@ export async function deleteCustomer(id: string, actorId: string) {
       );
     }
     if (target.id === actorId) {
-      throw new AppError(409, "SELF_DELETE_GUARD", "Cannot delete your own admin account");
+      throw new AppError(
+        409,
+        "SELF_DELETE_GUARD",
+        "Cannot delete your own admin account",
+      );
     }
   }
 
@@ -165,10 +183,13 @@ export async function updatePackage(id: string, updates: Record<string, unknown>
   return updated;
 }
 
-export async function deletePackage(id: string) {
-  const deleted = await repo.deletePackageAdmin(id);
-  if (!deleted) throw new AppError(404, "NOT_FOUND", "Package not found");
-  return { deleted: true, id };
+export async function deletePackage(id: string, actorId = "") {
+  // Booking-safe deletion (FR-063): shared with the manager delete path, so
+  // a package referenced by bookings is archived — never removed — and its
+  // historical bookings keep resolving to a real package. The actor is the
+  // signed-in admin, which the ownership gate always accepts.
+  const result = await deletePackageForManager(actorId, "admin", id);
+  return { ...result, id };
 }
 
 // ============================================================================
@@ -178,10 +199,16 @@ export async function deletePackage(id: string) {
 export const listCategories = (opts: Parameters<typeof repo.listCategoriesAdmin>[0]) =>
   repo.listCategoriesAdmin(opts);
 
-export async function createCategory(data: Parameters<typeof repo.createCategoryAdmin>[0]) {
+export async function createCategory(
+  data: Parameters<typeof repo.createCategoryAdmin>[0],
+) {
   const res = await repo.createCategoryAdmin(data);
   if (res.conflict) {
-    throw new AppError(409, "CATEGORY_EXISTS", "A category with this name already exists");
+    throw new AppError(
+      409,
+      "CATEGORY_EXISTS",
+      "A category with this name already exists",
+    );
   }
   return res;
 }
@@ -196,7 +223,11 @@ export async function updateCategory(id: string, updates: Record<string, unknown
   const res = await repo.updateCategoryAdmin(id, updates);
   if (!res) throw new AppError(404, "NOT_FOUND", "Category not found");
   if ("conflict" in res && res.conflict) {
-    throw new AppError(409, "CATEGORY_EXISTS", "A category with this name already exists");
+    throw new AppError(
+      409,
+      "CATEGORY_EXISTS",
+      "A category with this name already exists",
+    );
   }
   if (!res.doc) throw new AppError(404, "NOT_FOUND", "Category not found");
   return res.doc;
@@ -242,8 +273,9 @@ export async function updateBookingStatus(
 // Transactions
 // ============================================================================
 
-export const listTransactions = (opts: Parameters<typeof repo.listTransactionsAdmin>[0]) =>
-  repo.listTransactionsAdmin(opts);
+export const listTransactions = (
+  opts: Parameters<typeof repo.listTransactionsAdmin>[0],
+) => repo.listTransactionsAdmin(opts);
 
 export async function getTransactionDetail(id: string) {
   const tx = await repo.getTransactionByIdAdmin(id);

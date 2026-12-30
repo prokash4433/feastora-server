@@ -1,8 +1,5 @@
 import { z } from "zod";
 
- 
-
- 
 const emptyToUndefined = (value: unknown): unknown => (value === "" ? undefined : value);
 
 const optionalAmount = z.preprocess(
@@ -12,12 +9,7 @@ const optionalAmount = z.preprocess(
 
 export const SERVING_STYLES = ["Buffet", "Plated", "Live Station", "Box Meal"] as const;
 
-export const MENU_COURSES = [
-  "Starters",
-  "Main Course",
-  "Desserts",
-  "Beverages",
-] as const;
+export const MENU_COURSES = ["Starters", "Main Course", "Desserts", "Beverages"] as const;
 
 const OBJECT_ID_REGEX = /^[a-fA-F0-9]{24}$/;
 
@@ -95,6 +87,8 @@ export const menuItemSchema = z.object({
   name: z.string().trim().min(1, "Menu item name is required").max(120),
   course: z.enum(MENU_COURSES),
   description: z.string().trim().max(500).optional(),
+  /** Optional item photo — round-tripped on edit so it is never lost. */
+  image: z.string().trim().max(500).optional(),
   dietaryTags: z.array(z.string().trim().max(50)).optional(),
   isVegetarian: z.boolean().optional(),
   isSpicy: z.boolean().optional(),
@@ -102,19 +96,35 @@ export const menuItemSchema = z.object({
 
 export const createPackageSchema = z.object({
   title: z.string().trim().min(3, "Title must be at least 3 characters").max(150),
-  description: z.string().trim().min(10, "Description must be at least 10 characters").max(3000),
+  description: z
+    .string()
+    .trim()
+    .min(10, "Description must be at least 10 characters")
+    .max(3000),
   /**
    * Free-form manager note shown on the package detail page
    * (`additionalInfo`). Optional because older clients never sent it — but it
    * must be declared, otherwise zod strips it and the field silently never
    * reaches MongoDB.
    */
-  additionalInfo: z.string().trim().max(1000, "Additional information must be 1000 characters or fewer").optional(),
+  additionalInfo: z
+    .string()
+    .trim()
+    .max(1000, "Additional information must be 1000 characters or fewer")
+    .optional(),
   category: z.string().trim().min(1, "Category is required").max(100),
   servingStyle: z.enum(SERVING_STYLES).default("Buffet"),
   pricePerGuest: z.coerce.number().min(1, "Price per guest must be at least 1"),
-  minGuests: z.coerce.number().int().min(1, "Minimum guests must be at least 1").default(10),
-  maxGuests: z.coerce.number().int().min(1, "Maximum guests must be at least 1").default(500),
+  minGuests: z.coerce
+    .number()
+    .int()
+    .min(1, "Minimum guests must be at least 1")
+    .default(10),
+  maxGuests: z.coerce
+    .number()
+    .int()
+    .min(1, "Maximum guests must be at least 1")
+    .default(500),
   imageUrl: z.string().trim().optional().nullable(),
   images: z.array(z.string().trim()).max(10).optional(),
   menuItems: z.array(menuItemSchema).default([]),
@@ -126,14 +136,14 @@ export const createPackageSchema = z.object({
 export const updatePackageSchema = createPackageSchema.partial();
 
 export const managerPackagesQuerySchema = z.object({
-  q: z.preprocess(
-    emptyToUndefined,
-    z.string().trim().max(100).optional(),
-  ),
+  q: z.preprocess(emptyToUndefined, z.string().trim().max(100).optional()),
   category: z.preprocess(emptyToUndefined, z.string().trim().max(100).optional()),
   isActive: optionalBoolean,
   page: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).default(1)),
-  limit: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(50).default(10)),
+  limit: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(1).max(50).default(10),
+  ),
 });
 
 export type CreatePackageInput = z.infer<typeof createPackageSchema>;
