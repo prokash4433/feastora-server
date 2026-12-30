@@ -12,6 +12,7 @@ import { analyticsRouter } from "./modules/analytics/analytics.routes.js";
 import { bookingsRouter } from "./modules/bookings/bookings.routes.js";
 import { categoriesRouter } from "./modules/categories/categories.routes.js";
 import { healthRouter } from "./modules/health/health.routes.js";
+import { notificationsRouter } from "./modules/notifications/notifications.routes.js";
 import { packagesRouter } from "./modules/packages/packages.routes.js";
 import { paymentsRouter } from "./modules/payments/payments.routes.js";
 import { reviewsRouter } from "./modules/reviews/reviews.routes.js";
@@ -82,6 +83,7 @@ export function createApp(): Express {
   // Feature routers — one module per bounded context, one mount point
   const apiRouter = Router();
   apiRouter.use(adminRouter);
+  apiRouter.use(notificationsRouter);
   apiRouter.use(healthRouter);
   apiRouter.use(categoriesRouter);
   apiRouter.use(packagesRouter);

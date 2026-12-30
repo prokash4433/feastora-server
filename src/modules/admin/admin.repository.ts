@@ -295,7 +295,7 @@ export async function getRecentActivities() {
         .collection(USERS)
         .find(
           { role: "customer" },
-          { projection: { name: 1, email: 1, createdAt: 1, status: 1 } },
+          { projection: { name: 1, email: 1, image: 1, createdAt: 1, status: 1 } },
         )
         .sort({ createdAt: -1 })
         .limit(5)
@@ -304,7 +304,7 @@ export async function getRecentActivities() {
         .collection(PACKAGES)
         .find(
           {},
-          { projection: { name: 1, category: 1, pricePerPerson: 1, createdAt: 1 } },
+          { projection: { name: 1, category: 1, pricePerPerson: 1, image: 1, images: 1, createdAt: 1 } },
         )
         .sort({ createdAt: -1 })
         .limit(5)
@@ -319,6 +319,7 @@ export async function getRecentActivities() {
               customerName: 1,
               totalAmount: 1,
               bookingStatus: 1,
+              "packageSnapshot.image": 1,
               createdAt: 1,
             },
           },
@@ -350,6 +351,7 @@ export async function getRecentActivities() {
       id: u._id.toString(),
       name: String(u.name ?? ""),
       email: String(u.email ?? ""),
+      image: typeof u.image === "string" ? u.image : null,
       status: String(u.status ?? "active"),
       createdAt:
         u.createdAt instanceof Date
@@ -361,6 +363,12 @@ export async function getRecentActivities() {
       name: String(p.name ?? ""),
       category: String(p.category ?? ""),
       pricePerPerson: Number(p.pricePerPerson ?? 0),
+      image:
+        Array.isArray(p.images) && typeof p.images[0] === "string"
+          ? p.images[0]
+          : typeof p.image === "string"
+            ? p.image
+            : null,
       createdAt:
         p.createdAt instanceof Date
           ? p.createdAt.toISOString()
@@ -372,6 +380,10 @@ export async function getRecentActivities() {
       customerName: String(b.customerName ?? ""),
       totalAmount: Number(b.totalAmount ?? 0),
       bookingStatus: String(b.bookingStatus ?? "Pending"),
+      packageImage:
+        typeof (b.packageSnapshot as Record<string, unknown> | undefined)?.image === "string"
+          ? String((b.packageSnapshot as Record<string, unknown>).image)
+          : null,
       createdAt:
         b.createdAt instanceof Date
           ? b.createdAt.toISOString()
