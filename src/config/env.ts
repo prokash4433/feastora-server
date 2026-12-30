@@ -10,9 +10,9 @@ dotenv.config();
  *
  * Note: the Better Auth *secret* is intentionally absent — Express verifies
  * asymmetric JWTs against the client's JWKS endpoint, so only the client
- * origin is needed here (CH-2, AD-007). Stripe credentials are optional
- * here (payments answer 503 until configured); remaining secrets (Gemini,
- * ...) are added as they are introduced — see `.env.example`.
+ * origin is needed here (CH-2, AD-007). Stripe and Gemini credentials are
+ * optional here (payments answer 503 until configured; the AI assistant
+ * answers 503 until `GEMINI_API_KEY` is set) — see `.env.example`.
  */
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -79,7 +79,45 @@ const envSchema = z.object({
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
     z.string().min(1).optional(),
   ),
+  /**
+   * Google Gemini API key for the CaterPro Assistant (FR-092). Server-side
+   * ONLY — never prefixed with `NEXT_PUBLIC_`, never echoed in a response and
+   * never sent to the browser: every Gemini call happens inside `POST
+   * /api/v1/ai/chat` (security-plan.md §S5). OPTIONAL at boot so the API
+   * still runs before the key arrives — while it is missing (or left as the
+   * `GEMINI_API_KEY=` placeholder in `.env.example`) the chat endpoint
+   * answers 503 `AI_NOT_CONFIGURED` and the rest of the API is unaffected.
+   *
+   * Placeholder values (blank line, `...`, a run of dashes) are treated as
+   * "not configured" so a template `.env` never disables the assistant with
+   * a fake credential.
+   */
+  GEMINI_API_KEY: z.preprocess(
+    (value) => (isPlaceholderSecret(value) ? undefined : value),
+    z.string().min(1).optional(),
+  ),
+  /**
+   * Gemini model id (FR-092). Defaults to a currently supported stable model
+   * when unset or left as a placeholder — `.env` may override it (e.g.
+   * `GEMINI_AI_MODEL=gemini-2.5-flash`).
+   */
+  GEMINI_AI_MODEL: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() && !isPlaceholderSecret(value)
+        ? value.trim()
+        : undefined,
+    z.string().min(1).optional(),
+  ),
 });
+
+/** True for blank lines, ellipses and template dashes — never a real secret. */
+function isPlaceholderSecret(value: unknown): boolean {
+  if (typeof value !== "string") return true;
+  const trimmed = value.trim();
+  if (trimmed === "" || trimmed === "..." || trimmed === "…") return true;
+  // `.env.example` style placeholders: `GEMINI_API_KEY=` / a run of dashes.
+  return /^[-_.\s]+$/.test(trimmed);
+}
 
 function formatIssues(error: z.ZodError): string {
   return error.issues
@@ -114,6 +152,13 @@ export const env = Object.freeze({
   stripeSecretKey: result.data.STRIPE_SECRET_KEY,
   /** Stripe webhook signing secret — server-side only. */
   stripeWebhookSecret: result.data.STRIPE_WEBHOOK_SECRET,
+  /**
+   * Google Gemini API key — server-side only (FR-092). `undefined` disables
+   * the CaterPro Assistant endpoint (503 AI_NOT_CONFIGURED), never the API.
+   */
+  geminiApiKey: result.data.GEMINI_API_KEY,
+  /** Gemini model id used by the assistant; `undefined` → built-in default. */
+  geminiModel: result.data.GEMINI_AI_MODEL,
 });
 
 if (env.isProduction && (!env.stripeSecretKey || !env.stripeWebhookSecret)) {

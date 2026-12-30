@@ -36,3 +36,25 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
     next(error);
   }
 };
+
+/**
+ * Best-effort identity attachment for routes that accept BOTH guests and
+ * signed-in customers (FR-090 — the assistant is `public/customer`, OPEN-13).
+ *
+ * Identical verification to `requireAuth`, but a missing, malformed or
+ * expired token is never an error: `req.user` simply stays unset so the
+ * request proceeds as a guest. Used only to key rate limits per user — no
+ * authorization decision is ever made from it.
+ */
+export const optionalAuth: RequestHandler = async (req, _res, next) => {
+  try {
+    const token = extractBearerToken(req.headers.authorization);
+    if (token) {
+      const user = await verifyToken(token);
+      if (user) req.user = user;
+    }
+  } catch {
+    // Guest access: an unreadable token must never block the request.
+  }
+  next();
+};

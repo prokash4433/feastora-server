@@ -94,6 +94,12 @@ export function createApp(): Express {
   apiRouter.use(uploadsRouter);
   app.use("/api/v1", apiRouter);
 
+  // Short-form alias for the assistant only: `POST /api/ai/chat` (the
+  // canonical path stays `/api/v1/ai/chat`, api-documentation §3.9). The
+  // `/api/v1` mount above never matches `/api/...`, so the two cannot
+  // collide; the AI router owns exactly one route.
+  app.use("/api", aiRouter);
+
   // Fallbacks
   app.use(notFoundHandler);
   app.use(errorHandler);
