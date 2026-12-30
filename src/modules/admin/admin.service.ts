@@ -7,8 +7,10 @@ import * as repo from "./admin.repository.js";
 // ============================================================================
 
 export const getDashboardStats = (range: repo.DateRange) => repo.getDashboardStats(range);
-export const getRevenueAnalytics = (range: repo.DateRange) =>
-  repo.getRevenueAnalytics(range);
+export const getRevenueAnalytics = (
+  range: repo.DateRange,
+  granularity: repo.RevenueGranularity = "monthly",
+) => repo.getRevenueAnalytics(range, granularity);
 export const getBookingAnalytics = (range: repo.DateRange) =>
   repo.getBookingAnalytics(range);
 export const getUserGrowthAnalytics = (range: repo.DateRange) =>

@@ -81,56 +81,73 @@ export async function getDashboardStats(range: DateRange) {
   };
 }
 
-export async function getRevenueAnalytics(range: DateRange) {
+export type RevenueGranularity = "daily" | "weekly" | "monthly";
+
+export async function getRevenueAnalytics(
+  range: DateRange,
+  granularity: RevenueGranularity = "monthly",
+) {
   const startDate = getStartDate(range);
   const prevStartDate = getPreviousStartDate(startDate);
 
-  const [monthly, currentPeriodAgg, previousPeriodAgg] = await Promise.all([
+  const paymentCount = await db.collection(PAYMENTS).countDocuments({
+    status: { $in: ["succeeded", "paid", "Successful", "Paid"] },
+  });
+  const useBookingsFallback = paymentCount === 0;
+  const col = useBookingsFallback ? BOOKINGS : PAYMENTS;
+  const matchStatus = useBookingsFallback
+    ? { paymentStatus: { $in: ["Paid", "paid", "succeeded", "Successful"] } }
+    : { status: { $in: ["succeeded", "paid", "Successful", "Paid"] } };
+  const amountField = useBookingsFallback ? "$totalAmount" : "$amount";
+
+  const groupId =
+    granularity === "daily"
+      ? { year: { $year: "$_dt" }, month: { $month: "$_dt" }, day: { $dayOfMonth: "$_dt" } }
+      : granularity === "weekly"
+        ? { year: { $isoWeekYear: "$_dt" }, week: { $isoWeek: "$_dt" } }
+        : { year: { $year: "$_dt" }, month: { $month: "$_dt" } };
+
+  const sortStage =
+    granularity === "daily"
+      ? { "_id.year": 1, "_id.month": 1, "_id.day": 1 }
+      : granularity === "weekly"
+        ? { "_id.year": 1, "_id.week": 1 }
+        : { "_id.year": 1, "_id.month": 1 };
+
+  const [grouped, currentPeriodAgg, previousPeriodAgg] = await Promise.all([
     db
-      .collection(PAYMENTS)
+      .collection(col)
       .aggregate<{
-        _id: { year: number; month: number };
+        _id: { year: number; month?: number; day?: number; week?: number };
         revenue: number;
         count: number;
       }>([
-        {
-          $match: {
-            status: { $in: ["succeeded", "paid", "Successful", "Paid"] },
-            createdAt: { $gte: startDate },
-          },
-        },
+        { $addFields: { _dt: { $toDate: "$createdAt" } } },
+        { $match: { ...matchStatus, _dt: { $gte: startDate } } },
         {
           $group: {
-            _id: { year: { $year: "$createdAt" }, month: { $month: "$createdAt" } },
-            revenue: { $sum: { $ifNull: ["$amount", 0] } },
+            _id: groupId,
+            revenue: { $sum: { $ifNull: [amountField, 0] } },
             count: { $sum: 1 },
           },
         },
-        { $sort: { "_id.year": 1, "_id.month": 1 } },
+        { $sort: sortStage },
       ])
       .toArray(),
     db
-      .collection(PAYMENTS)
+      .collection(col)
       .aggregate<{ total: number }>([
-        {
-          $match: {
-            status: { $in: ["succeeded", "paid", "Successful", "Paid"] },
-            createdAt: { $gte: startDate },
-          },
-        },
-        { $group: { _id: null, total: { $sum: { $ifNull: ["$amount", 0] } } } },
+        { $addFields: { _dt: { $toDate: "$createdAt" } } },
+        { $match: { ...matchStatus, _dt: { $gte: startDate } } },
+        { $group: { _id: null, total: { $sum: { $ifNull: [amountField, 0] } } } },
       ])
       .toArray(),
     db
-      .collection(PAYMENTS)
+      .collection(col)
       .aggregate<{ total: number }>([
-        {
-          $match: {
-            status: { $in: ["succeeded", "paid", "Successful", "Paid"] },
-            createdAt: { $gte: prevStartDate, $lt: startDate },
-          },
-        },
-        { $group: { _id: null, total: { $sum: { $ifNull: ["$amount", 0] } } } },
+        { $addFields: { _dt: { $toDate: "$createdAt" } } },
+        { $match: { ...matchStatus, _dt: { $gte: prevStartDate, $lt: startDate } } },
+        { $group: { _id: null, total: { $sum: { $ifNull: [amountField, 0] } } } },
       ])
       .toArray(),
   ]);
@@ -149,11 +166,19 @@ export async function getRevenueAnalytics(range: DateRange) {
     "Nov",
     "Dec",
   ];
-  const series = monthly.map((m) => ({
-    period: `${monthNames[(m._id.month - 1) % 12]} ${m._id.year}`,
-    revenue: m.revenue,
-    transactions: m.count,
-  }));
+  const series = grouped.map((m) => {
+    const period =
+      granularity === "daily"
+        ? `${monthNames[((m._id.month ?? 1) - 1) % 12]} ${m._id.day ?? 1}`
+        : granularity === "weekly"
+          ? `W${m._id.week ?? 1} ${m._id.year}`
+          : `${monthNames[((m._id.month ?? 1) - 1) % 12]} ${m._id.year}`;
+    return {
+      period,
+      revenue: m.revenue,
+      transactions: m.count,
+    };
+  });
 
   const currentTotal = currentPeriodAgg[0]?.total ?? 0;
   const previousTotal = previousPeriodAgg[0]?.total ?? 0;
