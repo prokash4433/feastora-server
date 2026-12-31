@@ -26,11 +26,11 @@ packagesRouter.get(
   "/packages/featured",
   notImplemented("GET", "/packages/featured", "planned in Stage 3"),
 );
-packagesRouter.get("/packages/:id/menu-items", getPackageMenuItemsHandler);
+packagesRouter.get("/packages/:id/menu-items", requireAuth, getPackageMenuItemsHandler);
 packagesRouter.get("/packages/:id/save-status", requireAuth, getPackageSaveStatusHandler);
 packagesRouter.post("/packages/:id/save", requireAuth, savePackageHandler);
 packagesRouter.delete("/packages/:id/save", requireAuth, unsavePackageHandler);
-packagesRouter.get("/packages/:id", getPackageByIdHandler);
+packagesRouter.get("/packages/:id", requireAuth, getPackageByIdHandler);
 // Package deletion (FR-063): manager/admin only, owner-checked in the
 // service, booking-safe (archives instead of deleting when bookings exist).
 packagesRouter.delete(
