@@ -9,6 +9,7 @@ Catering Manager: Create and manage catering packages, review booking requests, 
 Admin: Manage users, catering managers, packages, categories, bookings, and transactions.
 
 GitHub: https://github.com/prokash4433/feastora-server
+
 Live Website: https://feastora-server-xi.vercel.app
 
 Key Features Public Website
@@ -129,4 +130,5 @@ Event calendar for catering managers.
 Author Your Name
 
 GitHub: https://github.com/prokash4433/feastora-server
+
 Live Website: https://feastora-server-xi.vercel.app
