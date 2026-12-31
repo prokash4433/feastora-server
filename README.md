@@ -1,154 +1,132 @@
 # Feastora — Server
 
-**Luxury & Elegant Catering Service Management Platform — REST API.**
+Feastora A modern catering service management platform that connects customers with catering businesses. Customers can explore catering packages, review menus, request bookings, and pay after the catering service is completed. Catering managers can manage packages and bookings, while administrators oversee platform activities. Project Overview Feastora brings catering discovery and event booking into one platform. It provides role-based dashboards for three user types:
 
-[![Express](https://img.shields.io/badge/Express-5-black)](https://expressjs.com)
-[![TypeScript](https://img.shields.io/badge/TypeScript-strict-blue)](https://www.typescriptlang.org)
-[![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose-green)](https://mongoosejs.com)
-[![Node](https://img.shields.io/badge/Node-%E2%89%A520.19-brightgreen)](https://nodejs.org)
+Customer: Browse packages, submit booking requests, track event progress, and make payments after service completion.
 
-> **Live URL:** _to be added after deployment_ (see
-> `feastora-docs/deployment-plan.md`)
+Catering Manager: Create and manage catering packages, review booking requests, update event progress, and monitor payments.
 
----
+Admin: Manage users, catering managers, packages, categories, bookings, and transactions.
 
-## Purpose
+GitHub: https://github.com/prokash4433/feastora-server
+Live Website: https://feastora-server-xi.vercel.app
 
-Express API backing the Feastora catering platform: catalog, bookings, payments,
-analytics, and AI assistance, with JWT + role-based authorization. The frontend
-is [`feastora-client`](../feastora-client).
+Key Features Public Website
 
-The project is the Feastora rebrand of the assignment
-_"CaterPro – Catering Service Management Platform"_ — functionality is preserved
-exactly.
+Responsive home page with featured catering packages.
+Browse all available catering packages.
+Search packages by name.
+Filter by catering category and price range.
+Sort packages by price.
+View package details, menu items, pricing, and catering manager information.
+About Us and Contact pages.
+Authentication & Authorization
 
-## Status
+Email and password registration and login.
+Google authentication.
+Role-based access control for Admin, Catering Manager, and Customer.
+Protected frontend routes and backend APIs.
+Secure session handling and logout.
+New registrations receive the Customer role by default.
+Customer Dashboard
 
-**Stage 1 (foundation) complete.** Business endpoints arrive in later stages per
-[`feastora-docs/development-roadmap.md`](../feastora-docs/development-roadmap.md).
+View booking statistics and recent bookings.
+Submit catering booking requests with event details.
+View booking details and track event progress.
+Cancel pending booking requests.
+View payment history.
+Update profile information.
+Catering Manager Dashboard
 
-**Implemented so far**
+Create, view, update, and delete catering packages.
+Add and manage menu items inside each package.
+Accept or reject booking requests.
+Update event progress: Confirmed, Preparation, In Progress, and Completed.
+View payment records and revenue information.
+Manage business and profile information.
+Admin Dashboard
 
-- Express 5 + strict TypeScript (ESM) with a layered module structure
-  (`routes → controller → service`) — business logic kept out of controllers
-- zod-validated environment with fail-fast startup reporting
-- MongoDB connection lifecycle (production: fail fast · development: start
-  degraded and report it on the health endpoint)
-- `helmet`, CORS allowlist from env, 1 MB body limits
-- Global 404 + error handlers producing one uniform JSON envelope
-- `AppError`, `asyncHandler`, `sendSuccess/sendError`, timestamped logger
-- `GET /api/v1/health` (liveness + database state)
-- Graceful shutdown (SIGINT/SIGTERM)
-- ESLint (flat config) + Prettier + strict compiler flags
+View platform statistics.
+Manage customers and catering managers.
+Manage catering packages and categories.
+View and filter all bookings.
+Monitor transactions and platform revenue.
+Payment System
 
-## Planned modules
+Pay-after-service-completion workflow.
+Customers can pay only after a booking is marked Completed.
+Booking totals are calculated on the backend using the package price per person and guest count.
+Backend payment verification and transaction records.
+Protection against duplicate payments.
+AI Catering Assistant
 
-auth · users/profiles · categories · packages (+ inline menu items) · bookings ·
-payments (Stripe) · analytics (MongoDB aggregations) · ai (Gemini) — see
-[`feastora-docs/api-documentation.md`](../feastora-docs/api-documentation.md).
+Helps customers explore suitable packages using event type, guest count, budget, and food preferences.
+Explains package contents and pricing.
+Answers common booking and payment questions.
+Package recommendations should use actual platform data.
+Technology Stack Update this list to match the packages and services actually used in this repository. Frontend
 
-## Tech stack & npm packages
+Next.js (App Router)
+TypeScript
+Tailwind CSS
+Shadcn/UI or the UI library used in the project
+Framer Motion / Motion
+Backend
 
-| Area         | Packages                                                                                             |
-| ------------ | ---------------------------------------------------------------------------------------------------- |
-| Server       | `express`, `cors`, `helmet`                                                                          |
-| Database     | `mongoose`                                                                                           |
-| Validation   | `zod`                                                                                                |
-| Config       | `dotenv`                                                                                             |
-| Dev/quality  | `typescript`, `tsx`, `eslint`, `typescript-eslint`, `eslint-config-prettier`, `prettier`, `@types/*` |
-| Later stages | `better-auth` (JWT verification), `stripe`, `@google/genai` _(planned)_                              |
+Node.js
+Express.js
+TypeScript
+MongoDB
+Authentication, Payments & AI
 
-## Getting started
+Better Auth
+MongoDB Adapter
+JWT
+SSLCommerz or Stripe
+Gemini API or another supported AI provider
+Project Structure The repository may be organized into separate client and server applications. Example: feastora/ ├── client/ # Next.js frontend ├── server/ # Express API └── README.md Adjust the structure above if your actual repository uses different folder names. Getting Started Prerequisites
 
-```powershell
-# 1. Install dependencies
-npm install
+Node.js (LTS recommended)
+npm
+MongoDB database
+API credentials for the services enabled in your project
+Clone the Repository git clone <YOUR_GITHUB_REPOSITORY_URL> cd feastora
+Install Dependencies Install dependencies in each application directory: cd client npm install
+cd ../server npm install 3. Configure Environment Variables Create the required .env files in the client and server directories. Do not commit real secrets or credentials.
 
-# 2. Configure environment
-Copy-Item .env.example .env     # then adjust values if needed
+Example frontend variables (use only the names required by your implementation): NEXT_PUBLIC_API_URL=http://localhost:5000 Example backend variables: PORT=5000 MONGODB_URI=your_mongodb_connection_string BETTER_AUTH_SECRET=your_auth_secret BETTER_AUTH_URL=http://localhost:3000 CLIENT_URL=http://localhost:3000 GEMINI_API_KEY=your_gemini_api_key Add payment-provider credentials only if payment integration is enabled. Variable names can differ depending on your implementation. Keep secret keys on the server and configure production values in your hosting provider's environment settings. 4. Run the Applications Run the frontend: cd client npm run dev Run the backend in a separate terminal: cd server npm run dev Use the scripts defined in each application's package.json if they differ from these examples. Booking & Payment Workflow
 
-# 3. Start the dev API (http://localhost:5000)
-npm run dev
-```
+A customer selects a catering package and submits event information.
+The backend reads the package price from the database and calculates the total.
+The catering manager accepts or rejects the booking request.
+For an accepted request, the manager updates the event progress.
+The manager marks the service as Completed after the event.
+The customer can then pay the full booking amount through the payment gateway.
+The backend verifies the payment before updating the payment status to Paid.
+Security
 
-The API boots **without** MongoDB in development (health reports
-`status: "degraded"` and a background timer keeps retrying), so a slow or
-unreachable database never keeps the server from starting.
+Validate input on both frontend and backend.
+Enforce authentication and role permissions on protected APIs.
+Do not trust prices or totals sent by the frontend.
+Verify payment responses on the backend.
+Keep database credentials, authentication secrets, and API keys in environment variables.
+Restrict users to resources they are authorized to access.
+Deployment Deploy the frontend and backend using your chosen hosting providers. Before submitting or sharing the live site, verify:
 
-**Prerequisites:** Node.js ≥ 20.19. MongoDB is optional for booting in
-development (the health endpoint then reports `status: "degraded"`), but
-required for real data work — use a local MongoDB or MongoDB Atlas.
+Production environment variables are configured.
+CORS allows only the required frontend origin(s).
+API endpoints work in production.
+Direct route access and page refreshes work correctly.
+Authentication and role-based authorization work after refresh.
+Payment verification works in the deployed environment.
+No secret credentials are exposed in the client bundle or GitHub repository.
+Future Improvements
 
-## Scripts
+PDF quotation or booking summary generation.
+Email notifications for booking and payment updates.
+Customer wishlist for catering packages.
+Event calendar for catering managers.
+Author Your Name
 
-| Command                           | Description                                       |
-| --------------------------------- | ------------------------------------------------- |
-| `npm run dev`                     | Run with hot reload (`tsx watch`)                 |
-| `npm run build`                   | Clean `dist/` then compile (`tsc`)                |
-| `npm start`                       | Run the compiled build (rebuilds first if stale)  |
-| `npm run typecheck`               | `tsc --noEmit` (strict)                           |
-| `npm run lint`                    | ESLint over the whole project                     |
-| `npm run format` / `format:check` | Prettier write / verify                           |
-
-## Environment variables
-
-Defined in [`.env.example`](.env.example) — copy to `.env` (never committed).
-
-| Variable         | Purpose                                 | Default                 |
-| ---------------- | --------------------------------------- | ----------------------- |
-| `NODE_ENV`       | `development` \| `test` \| `production` | `development`           |
-| `PORT`           | API port                                | `5000`                  |
-| `MONGODB_URI`    | MongoDB connection string (secret)      | local `feastoraDB` db   |
-| `CORS_ORIGINS`   | Comma-separated allowed origins         | `http://localhost:3000` |
-| `BETTER_AUTH_URL`| Client origin (JWT issuer + JWKS base)  | `http://localhost:3000` |
-| `MAX_HTTP_HEADER_SIZE` | Request-header ceiling in bytes    | `131072` (128 KiB)      |
-
-Later stages add `BETTER_AUTH_SECRET`, `STRIPE_SECRET_KEY`,
-`STRIPE_WEBHOOK_SECRET`, `GEMINI_API_KEY`, Google OAuth credentials — all
-secrets, all env-only (`GATE-3`).
-
-## API quick reference
-
-```http
-GET /                 → API banner (version info)
-GET /api/v1/health    → { status: ok|degraded, environment, database, uptimeSeconds, timestamp }
-```
-
-Envelope used by every endpoint:
-
-```jsonc
-{ "success": true,  "message": "OK", "data": {} }
-{ "success": false, "message": "…", "error": { "code": "…", "details": [] } }
-```
-
-Full endpoint inventory:
-[`feastora-docs/api-documentation.md`](../feastora-docs/api-documentation.md).
-
-## Project structure
-
-```
-src/
-├── server.ts                 # bootstrap: env → db → listen → graceful shutdown
-├── app.ts                    # middleware + router assembly only
-├── config/                   # env, cors, payment provider, database lifecycle
-├── auth/                     # JWT session core + RBAC matrix (Stage 2)
-├── middlewares/              # not-found, error-handler, authenticate,
-│                             # authorize, validate, rate-limit (Stage 2+)
-├── modules/<feature>/        # routes · controller · service · repository · validation
-│                             # (payments also holds stripe.service.ts)
-├── types/                    # cross-module types + Express augmentation
-└── utils/                    # AppError, asyncHandler, logger, api-response,
-                              # not-implemented (501 stubs until stages land)
-tests/                        # unit / integration / factories (runner from Stage 2)
-```
-
-## Documentation
-
-Shared documentation set:
-[`feastora-docs/README.md`](../feastora-docs/README.md) — start with
-[`project-overview.md`](../feastora-docs/project-overview.md) and
-[`system-architecture.md`](../feastora-docs/system-architecture.md).
-
-## License
-
-Private project — all rights reserved.
+GitHub: https://github.com/prokash4433/feastora-server
+Live Website: https://feastora-server-xi.vercel.app
