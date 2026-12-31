@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { put } from "@vercel/blob";
 import { Router, type RequestHandler } from "express";
 import { z } from "zod";
 import { requireAuth } from "../../middlewares/authenticate.js";
@@ -16,7 +15,7 @@ const ALLOWED_MIME_TYPES: Record<string, string> = {
   "image/gif": "gif",
 };
 
-const MAX_BYTES = 5 * 1024 * 1024; // 5MB
+const MAX_BYTES = 3 * 1024 * 1024; // 3MB (fits within Vercel's 4.5MB request body limit)
 
 const uploadImageSchema = z.object({
   data: z.string().min(1, "Image data is required"),
@@ -39,7 +38,7 @@ const uploadImageHandler: RequestHandler = asyncHandler(async (req, res) => {
   }
 
   const ext = mimeType ? ALLOWED_MIME_TYPES[mimeType] : undefined;
-  if (!ext) {
+  if (!ext || !mimeType) {
     throw AppError.badRequest(
       "Unsupported image format. Allowed: JPEG, PNG, WebP, GIF.",
       "INVALID_IMAGE_TYPE",
@@ -51,18 +50,21 @@ const uploadImageHandler: RequestHandler = asyncHandler(async (req, res) => {
     throw AppError.badRequest("Empty image payload.", "EMPTY_IMAGE");
   }
   if (buffer.length > MAX_BYTES) {
-    throw AppError.badRequest("Image size must be 5MB or less.", "IMAGE_TOO_LARGE");
+    throw AppError.badRequest("Image size must be 3MB or less.", "IMAGE_TOO_LARGE");
   }
 
-  const uploadsDir = path.resolve(process.cwd(), "uploads");
-  await mkdir(uploadsDir, { recursive: true });
-
   const fileName = `${randomUUID()}.${ext}`;
-  const filePath = path.join(uploadsDir, fileName);
-  await writeFile(filePath, buffer);
+  const blob = await put(`uploads/${fileName}`, buffer, {
+    access: "public",
+    contentType: mimeType,
+  });
 
-  const url = `/uploads/${fileName}`;
-  sendSuccess(res, { url, fileName, size: buffer.length }, "Image uploaded.", 201);
+  sendSuccess(
+    res,
+    { url: blob.url, fileName, size: buffer.length },
+    "Image uploaded.",
+    201,
+  );
 });
 
 export const uploadsRouter: Router = Router();
