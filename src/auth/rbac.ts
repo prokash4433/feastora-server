@@ -1,20 +1,6 @@
 import type { Role } from "../types/index.js";
 
-/**
- * Role-based access control (CH-2) — the permission matrix from
- * feastora-docs/user-roles-and-permissions.md §2 (FR-017).
- *
- * Design rules:
- *  - Roles come only from the verified JWT (`auth/session.ts`) — a request
- *    body can never carry one (FR-014).
- *  - The matrix is *deny by default*: a capability that is not listed for a
- *    role is denied, including everything the doc marks ❌ (a manager never
- *    marks bookings Paid — FR-067 — because `payment:*` is absent here).
- *  - Ownership is not part of this matrix: `middlewares/authorize.ts#
- *    ownsResource` performs the fine-grained check per resource (doc §4).
- */
-
-/** One capability from the permission matrix (doc §2). */
+ 
 export type Permission =
   // Own account — every role manages only itself
   | "profile:read:own"

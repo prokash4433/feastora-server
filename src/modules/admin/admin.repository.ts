@@ -1276,21 +1276,28 @@ export async function getTransactionsSummaryAdmin() {
       .countDocuments({ bookingStatus: "Completed", paymentStatus: { $ne: "Paid" } }),
   ]);
 
-  const map = new Map(byStatus.map((s) => [s._id, s]));
-  const succeeded = map.get("succeeded") ?? map.get("paid") ?? map.get("successful");
-  const pending = map.get("pending");
-  const failed = map.get("failed");
-  const refunded = map.get("refunded");
+  const sumStatuses = (keys: string[]) =>
+    byStatus
+      .filter((s) => keys.includes(s._id))
+      .reduce(
+        (acc, s) => ({ totalAmount: acc.totalAmount + s.totalAmount, count: acc.count + s.count }),
+        { totalAmount: 0, count: 0 },
+      );
+
+  const succeeded = sumStatuses(["succeeded", "paid", "successful"]);
+  const pending = sumStatuses(["pending"]);
+  const failed = sumStatuses(["failed"]);
+  const refunded = sumStatuses(["refunded"]);
 
   return {
-    totalRevenueReceived: succeeded?.totalAmount ?? 0,
-    successfulCount: succeeded?.count ?? 0,
-    pendingAmount: pending?.totalAmount ?? 0,
-    pendingCount: pending?.count ?? 0,
-    failedAmount: failed?.totalAmount ?? 0,
-    failedCount: failed?.count ?? 0,
-    refundedAmount: refunded?.totalAmount ?? 0,
-    refundedCount: refunded?.count ?? 0,
+    totalRevenueReceived: succeeded.totalAmount,
+    successfulCount: succeeded.count,
+    pendingAmount: pending.totalAmount,
+    pendingCount: pending.count,
+    failedAmount: failed.totalAmount,
+    failedCount: failed.count,
+    refundedAmount: refunded.totalAmount,
+    refundedCount: refunded.count,
     completedBookingsWithPendingPayments: completedPendingCount,
   };
 }

@@ -536,7 +536,9 @@ export async function findFacets(): Promise<CatalogFacets> {
     ]);
 
   const countByCategory = new Map(
-    counts.map((entry) => [entry._id.toString(), entry.count]),
+    counts
+      .filter((entry) => entry._id != null)
+      .map((entry) => [entry._id.toString(), entry.count]),
   );
   const countByServingStyle = new Map(
     servingStyleCounts
