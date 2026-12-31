@@ -18,7 +18,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   MONGODB_URI: z.string().min(1).default("mongodb://127.0.0.1:27017/feastora"),
-  CORS_ORIGINS: z.string().min(1).default("http://localhost:3000"),
+  CORS_ORIGINS: z.string().min(1).default("https://feastora-client.vercel.app"),
   /**
    * Ceiling for the whole request header block, in bytes.
    *
@@ -45,7 +45,7 @@ const envSchema = z.object({
   BETTER_AUTH_URL: z
     .string()
     .url()
-    .default("http://localhost:3000")
+    .default("https://feastora-client.vercel.app")
     .transform((value) => value.replace(/\/+$/, "")),
   /**
    * Public origin of the Next.js client, used to build Stripe Checkout
