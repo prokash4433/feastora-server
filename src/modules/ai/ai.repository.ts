@@ -393,7 +393,11 @@ export async function findCategorySummaries(): Promise<CategorySummary[]> {
     db.collection<CategoryDoc>(CATEGORIES_COLLECTION).find({}).toArray(),
   ]);
 
-  const countById = new Map(counts.map((entry) => [entry._id.toString(), entry.count]));
+  const countById = new Map(
+    counts
+      .filter((entry) => entry._id != null)
+      .map((entry) => [entry._id.toString(), entry.count]),
+  );
   return categories
     .map((category) => ({
       name: category.name,
